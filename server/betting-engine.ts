@@ -121,7 +121,7 @@ export function getWinningOutcomeIdForMarket(
       const winner = market.outcomes.find((o) => {
         if (o.minGoals === undefined) return false;
         const meetsMin = totalGoals >= o.minGoals;
-        const meetsMax = o.maxGoals === null || totalGoals <= o.maxGoals;
+        const meetsMax = o.maxGoals === null || (o.maxGoals !== undefined && totalGoals <= o.maxGoals);
         return meetsMin && meetsMax;
       });
       return winner?.id || null;
@@ -145,7 +145,7 @@ export function getWinningOutcomeIdForMarket(
       const winner = market.outcomes.find((o) => {
         if (o.minCards === undefined) return false;
         const meetsMin = match.totalCards! >= o.minCards;
-        const meetsMax = o.maxCards === null || match.totalCards! <= o.maxCards;
+        const meetsMax = o.maxCards === null || (o.maxCards !== undefined && match.totalCards! <= o.maxCards);
         return meetsMin && meetsMax;
       });
       return winner?.id || null;

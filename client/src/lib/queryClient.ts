@@ -29,11 +29,9 @@ async function handleResponse(response: Response) {
 function getAuthHeaders() {
   const token = localStorage.getItem("auth_token");
   if (token) {
-    return {
-      Authorization: `Bearer ${token}`,
-    };
+    return { Authorization: `Bearer ${token}` } as Record<string, string>;
   }
-  return {};
+  return {} as Record<string, string>;
 }
 
 export async function apiRequest<T = any>(
@@ -41,10 +39,7 @@ export async function apiRequest<T = any>(
   url: string,
   data?: any
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...getAuthHeaders(),
-  };
+  const headers: Record<string, string> = Object.assign({ "Content-Type": "application/json" }, getAuthHeaders());
 
   const response = await fetch(url, {
     method,
@@ -70,9 +65,7 @@ export const queryClient = new QueryClient({
           url = queryKey[0] as string;
         }
 
-        const headers: Record<string, string> = {
-          ...getAuthHeaders(),
-        };
+        const headers: Record<string, string> = Object.assign({}, getAuthHeaders());
 
         const response = await fetch(url, {
           headers,

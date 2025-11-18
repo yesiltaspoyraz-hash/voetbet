@@ -9,12 +9,14 @@ import AuthPage from "@/pages/auth-page";
 import AdminPage from "@/pages/admin-page";
 import NotFound from "@/pages/not-found";
 
+import { useAuth } from "@/lib/auth-context";
 function Router() {
+  const { currentUser } = useAuth();
   return (
     <Switch>
       <Route path="/" component={MainPage} />
       <Route path="/auth" component={AuthPage} />
-      <Route path="/admin" component={AdminPage} />
+      <Route path="/admin" component={() => currentUser?.isAdmin ? <AdminPage /> : <AuthPage />} />
       <Route component={NotFound} />
     </Switch>
   );

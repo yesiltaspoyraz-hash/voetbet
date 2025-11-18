@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -65,6 +65,7 @@ export default function AdminPage() {
             <TabsTrigger value="match" data-testid="tab-match">Match Config</TabsTrigger>
             <TabsTrigger value="seeds" data-testid="tab-seeds">Virtual Seeds</TabsTrigger>
             <TabsTrigger value="users" data-testid="tab-users">Users</TabsTrigger>
+            <TabsTrigger value="deposits" data-testid="tab-deposits">Deposits</TabsTrigger>
             <TabsTrigger value="bets" data-testid="tab-bets">Bets</TabsTrigger>
             <TabsTrigger value="settle" data-testid="tab-settle">Settlement</TabsTrigger>
           </TabsList>
@@ -79,6 +80,10 @@ export default function AdminPage() {
 
           <TabsContent value="users">
             <UsersTab />
+          </TabsContent>
+
+          <TabsContent value="deposits">
+            <DepositsTab />
           </TabsContent>
 
           <TabsContent value="bets">
@@ -96,7 +101,7 @@ export default function AdminPage() {
 
 function MatchConfigTab() {
   const { toast } = useToast();
-  const { data: config, isLoading } = useQuery<{ match: any; markets: any[] }>({
+  const { data: config, isLoading, refetch } = useQuery<{ match: any; markets: any[] }>({
     queryKey: ["/api/admin/config"],
   });
 
@@ -107,7 +112,7 @@ function MatchConfigTab() {
     lockTime: "",
   });
 
-  useState(() => {
+  useEffect(() => {
     if (config?.match) {
       setFormData({
         homeTeam: config.match.homeTeam || "",
@@ -116,19 +121,21 @@ function MatchConfigTab() {
         lockTime: config.match.lockTime ? config.match.lockTime.slice(0, 16) : "",
       });
     }
-  });
+  }, [config]);
 
   const updateMatchMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
+      // Send the raw datetime-local strings to avoid timezone conversions
       return apiRequest("POST", "/api/admin/match-config", {
         ...data,
-        startTime: new Date(data.startTime).toISOString(),
-        lockTime: new Date(data.lockTime).toISOString(),
+        startTime: data.startTime,
+        lockTime: data.lockTime,
       });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
       queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      refetch();
       toast({ title: "Match updated", description: "Match configuration saved successfully." });
     },
     onError: (error: any) => {
@@ -140,8 +147,47 @@ function MatchConfigTab() {
     },
   });
 
+  const resetMutation = useMutation({
+    mutationFn: async () => apiRequest("POST", "/api/admin/reset"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/bets"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/my-bets"] });
+      refetch();
+      toast({ title: "Reset complete", description: "Match and bet data cleared." });
+    },
+    onError: (error: any) => {
+      toast({ variant: "destructive", title: "Reset failed", description: error.message || "Could not reset data." });
+    },
+  });
+
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
+  }
+
+  // Fallback: if no match/markets, show reseed button
+  if (!config?.match || !config?.markets?.length) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Match & Markets Missing</CardTitle>
+          <CardDescription>
+            No match or markets found. Click below to reseed defaults.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            onClick={() => resetMutation.mutate()}
+            disabled={resetMutation.isPending}
+            variant="default"
+            data-testid="button-reseed-defaults"
+          >
+            Reseed Default Match & Markets
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
@@ -208,6 +254,17 @@ function MatchConfigTab() {
           <Save className="w-4 h-4 mr-2" />
           {updateMatchMutation.isPending ? "Saving..." : "Save Match Config"}
         </Button>
+        <Button
+          onClick={() => {
+            if (!confirm("This will clear the current match, markets, bets, and deposit requests. This cannot be undone. Continue?")) return;
+            resetMutation.mutate();
+          }}
+          disabled={resetMutation.isPending}
+          variant="destructive"
+          data-testid="button-reset-match"
+        >
+          Reset Match Data
+        </Button>
       </CardContent>
     </Card>
   );
@@ -221,7 +278,7 @@ function VirtualSeedsTab() {
 
   const [seeds, setSeeds] = useState<Record<string, number>>({});
 
-  useState(() => {
+  useEffect(() => {
     if (config?.markets) {
       const initialSeeds: Record<string, number> = {};
       config.markets.forEach((market) => {
@@ -231,7 +288,7 @@ function VirtualSeedsTab() {
       });
       setSeeds(initialSeeds);
     }
-  });
+  }, [config]);
 
   const updateSeedsMutation = useMutation({
     mutationFn: async (seedsData: Record<string, number>) => {
@@ -385,6 +442,98 @@ function UsersTab() {
                     >
                       <DollarSign className="w-4 h-4 mr-1" />
                       Withdraw
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DepositsTab() {
+  const { toast } = useToast();
+  const { data: deposits, isLoading } = useQuery<any[]>({
+    queryKey: ["/api/admin/deposits"],
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: async (id: string) => apiRequest("POST", `/api/admin/deposits/${id}/approve`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/deposits"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/me"] });
+      toast({ title: "Deposit approved", description: "User balance updated." });
+    },
+    onError: (error: any) => {
+      toast({ variant: "destructive", title: "Approve failed", description: error.message || "Could not approve deposit." });
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: async (id: string) => apiRequest("POST", `/api/admin/deposits/${id}/reject`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/deposits"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/me"] });
+      toast({ title: "Deposit rejected" });
+    },
+    onError: (error: any) => {
+      toast({ variant: "destructive", title: "Reject failed", description: error.message || "Could not reject deposit." });
+    },
+  });
+
+  if (isLoading) {
+    return <Skeleton className="h-96 w-full" />;
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Deposit Requests</CardTitle>
+        <CardDescription>Approve or reject user deposit requests</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>User</TableHead>
+              <TableHead>Amount</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Requested At</TableHead>
+              <TableHead>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {deposits?.map((d) => (
+              <TableRow key={d.id} data-testid={`deposit-row-${d.id}`}>
+                <TableCell className="font-medium">{d.username}</TableCell>
+                <TableCell className="font-mono">€{d.amount.toFixed(2)}</TableCell>
+                <TableCell>{d.status}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">{format(new Date(d.createdAt), "PPp")}</TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={d.status !== "pending" || approveMutation.isPending}
+                      onClick={() => approveMutation.mutate(d.id)}
+                      data-testid={`button-approve-deposit-${d.id}`}
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={d.status !== "pending" || rejectMutation.isPending}
+                      onClick={() => rejectMutation.mutate(d.id)}
+                      data-testid={`button-reject-deposit-${d.id}`}
+                    >
+                      Reject
                     </Button>
                   </div>
                 </TableCell>

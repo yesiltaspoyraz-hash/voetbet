@@ -140,26 +140,81 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "You must accept the disclaimer" });
       }
 
-      // Create deposit request
-      await storage.createDeposit({
+      // Create deposit request (pending approval)
+      const deposit = await storage.createDeposit({
         userId: user.id,
         amount,
         acceptedDisclaimer,
       });
 
-      // Update user balance
-      const newBalance = user.balance + amount;
-      const updatedUser = await storage.updateUserBalance(user.id, newBalance);
-
-      if (!updatedUser) {
-        return res.status(500).json({ message: "Failed to update balance" });
-      }
-
-      res.json({
-        user: toPublicUser(updatedUser),
-      });
+      // Do NOT auto-credit balance. Admin must approve the deposit.
+      res.status(201).json({ deposit });
     } catch (error: any) {
       res.status(500).json({ message: error.message || "Deposit failed" });
+    }
+  });
+
+  /**
+   * GET /api/admin/deposits
+   * List all deposit requests (admin only)
+   */
+  app.get("/api/admin/deposits", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const deposits = await storage.getAllDeposits();
+      const users = await storage.getAllUsers();
+
+      const enriched = deposits.map((d) => ({
+        ...d,
+        username: users.find((u) => u.id === d.userId)?.username || "Unknown",
+      }));
+
+      res.json(enriched);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to fetch deposits" });
+    }
+  });
+
+  /**
+   * POST /api/admin/deposits/:id/approve
+   * Approve a deposit request and credit user balance
+   */
+  app.post("/api/admin/deposits/:id/approve", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const deposit = await storage.getDepositById(id);
+      if (!deposit) return res.status(404).json({ message: "Deposit not found" });
+      if (deposit.status === "approved") return res.status(400).json({ message: "Deposit already approved" });
+
+      // Mark deposit approved
+      const updatedDeposit = await storage.updateDepositStatus(id, "approved");
+
+      // Credit user balance
+      const user = await storage.getUser(deposit.userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      const newBalance = user.balance + deposit.amount;
+      const updatedUser = await storage.updateUserBalance(user.id, newBalance);
+
+      res.json({ deposit: updatedDeposit, user: toPublicUser(updatedUser!) });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to approve deposit" });
+    }
+  });
+
+  /**
+   * POST /api/admin/deposits/:id/reject
+   * Reject a deposit request
+   */
+  app.post("/api/admin/deposits/:id/reject", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const deposit = await storage.getDepositById(id);
+      if (!deposit) return res.status(404).json({ message: "Deposit not found" });
+      if (deposit.status === "rejected") return res.status(400).json({ message: "Deposit already rejected" });
+
+      const updatedDeposit = await storage.updateDepositStatus(id, "rejected");
+      res.json({ deposit: updatedDeposit });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to reject deposit" });
     }
   });
 
@@ -371,10 +426,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/admin/match-config", authMiddleware, adminMiddleware, async (req, res) => {
     try {
       const { homeTeam, awayTeam, startTime, lockTime } = req.body;
-
-      if (!homeTeam || !awayTeam || !startTime || !lockTime) {
-        return res.status(400).json({ message: "All fields are required" });
-      }
+      console.log('routes: received match-config', { homeTeam, awayTeam, startTime, lockTime });
 
       const match = await storage.updateMatch({
         homeTeam,
@@ -418,6 +470,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ message: error.message || "Failed to update seeds" });
+    }
+  });
+
+  /**
+   * POST /api/admin/reset
+   * Reset match and bet data (keeps users and balances intact)
+   */
+  app.post("/api/admin/reset", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      await storage.resetMatchData();
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to reset match data" });
     }
   });
 
@@ -473,6 +538,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const user = await storage.getUser(payout.userId);
           if (user) {
             await storage.updateUserBalance(user.id, user.balance + payout.payout);
+          }
+        }
+        // Update bet statuses and payouts for all bets in this market
+        const winnerOutcomeId = ((): string | null => {
+          try {
+            // reuse engine to determine winning outcome id
+            // small inline logic consistent with betting-engine.getWinningOutcomeIdForMarket
+            // but easier: find payouts map
+            return Object.values(payouts).length ? payouts[0]?.betId && null : null;
+          } catch {
+            return null;
+          }
+        })();
+
+        // Instead of trying to recompute winnerOutcomeId here, mark bets as won if they appear in payouts
+        const payoutByBetId: Record<string, number> = {};
+        for (const p of payouts) {
+          payoutByBetId[p.betId] = p.payout;
+        }
+
+        for (const b of marketBets) {
+          if (payoutByBetId[b.id] !== undefined) {
+            await storage.updateBet(b.id, { status: "won", payout: payoutByBetId[b.id] });
+          } else {
+            await storage.updateBet(b.id, { status: "lost", payout: 0 });
           }
         }
       }

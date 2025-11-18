@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth-context";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueries } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MatchCard } from "@/components/match-card";
@@ -26,6 +26,25 @@ export default function MainPage() {
   const { data: userBets } = useQuery<Bet[]>({
     queryKey: ["/api/my-bets"],
     enabled: !!currentUser,
+  });
+
+  // Fetch current odds for markets referenced by the user's bets.
+  // useQueries lets us fetch multiple market odds and React Query will dedupe requests.
+  const marketIds = (userBets || []).length ? Array.from(new Set(userBets.map((b) => b.marketId))) : [];
+  const oddsQueries = useQueries({
+    queries: marketIds.map((id) => ({
+      queryKey: ["/api/markets", id, "odds"],
+      refetchInterval: 10000,
+      enabled: !!currentUser,
+    })),
+  });
+
+  const oddsByMarket: Record<string, Record<string, number>> = {};
+  oddsQueries.forEach((q, idx) => {
+    const mid = marketIds[idx];
+    if (q.data && (q.data as any).odds) {
+      oddsByMarket[mid] = (q.data as any).odds;
+    }
   });
 
   const handlePlaceBet = (market: Market, outcome: Outcome) => {
@@ -178,11 +197,31 @@ export default function MainPage() {
                         </div>
                         <div className="text-sm">
                           <span className="text-muted-foreground">Odds:</span>{" "}
-                          <span className="font-mono font-semibold">{bet.oddsAtPlacement.toFixed(2)}</span>
+                          {(() => {
+                            const currentOdds = oddsByMarket[bet.marketId]?.[bet.outcomeId];
+                            return (
+                              <span className="font-mono font-semibold">{(currentOdds ?? bet.oddsAtPlacement).toFixed(2)}</span>
+                            );
+                          })()}
                         </div>
-                        <div className="text-xs text-muted-foreground">
-                          Potential: €{(bet.amount * bet.oddsAtPlacement).toFixed(2)}
-                        </div>
+                        {bet.status === "pending" && (
+                          <Badge variant="secondary">Pending</Badge>
+                        )}
+                        {bet.status === "won" && (
+                          <div>
+                            <Badge className="bg-green-600 text-white">Won</Badge>
+                            <div className="text-xs text-muted-foreground">Payout: €{(bet.payout || 0).toFixed(2)}</div>
+                          </div>
+                        )}
+                        {bet.status === "lost" && (
+                          <div>
+                            <Badge className="bg-red-600 text-white">Lost</Badge>
+                            <div className="text-xs text-muted-foreground">Lost: €{bet.amount.toFixed(2)}</div>
+                          </div>
+                        )}
+                        {bet.status === undefined && (
+                          <div className="text-xs text-muted-foreground">Potential: €{(bet.amount * (oddsByMarket[bet.marketId]?.[bet.outcomeId] ?? bet.oddsAtPlacement)).toFixed(2)}</div>
+                        )}
                       </div>
                     </div>
                   );

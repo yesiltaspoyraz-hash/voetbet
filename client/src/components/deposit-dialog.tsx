@@ -39,13 +39,10 @@ export function DepositDialog({ open, onOpenChange }: DepositDialogProps) {
   const handleDeposit = async (data: { amount: number; acceptedDisclaimer: boolean }) => {
     setIsLoading(true);
     try {
-      const response = await apiRequest<{ user: any }>("POST", "/api/deposit", data);
-      if (currentUser && token) {
-        setAuth(response.user, token);
-      }
+      const response = await apiRequest<{ deposit: any }>("POST", "/api/deposit", data);
       toast({
-        title: "Deposit successful!",
-        description: `€${data.amount.toFixed(2)} added to your balance.`,
+        title: "Deposit submitted",
+        description: `€${data.amount.toFixed(2)} is pending admin approval.`,
       });
       onOpenChange(false);
       form.reset();

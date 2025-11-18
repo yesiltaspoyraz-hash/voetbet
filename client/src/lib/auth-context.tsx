@@ -16,13 +16,19 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [currentUser, setCurrentUser] = useState<PublicUser | null>(() => {
+  const [token, setToken] = useState<string | null>(() => {
+    return localStorage.getItem("auth_token");
+  });
+
+  const [currentUserState, setCurrentUserState] = useState<any>(() => {
     const stored = localStorage.getItem("auth_user");
     return stored ? JSON.parse(stored) : null;
   });
-  
-  const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem("auth_token");
+
+  // Fetch current user info
+  const { data: userData, refetch: refreshUser } = useQuery({
+    queryKey: ["/api/me"],
+    enabled: !!token,
   });
 
   // Fetch match data (public, no auth required)
@@ -31,15 +37,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const setAuth = (user: PublicUser, newToken: string) => {
-    setCurrentUser(user);
     setToken(newToken);
+    setCurrentUserState(user);
     localStorage.setItem("auth_user", JSON.stringify(user));
     localStorage.setItem("auth_token", newToken);
+    refreshUser();
   };
 
   const logout = () => {
-    setCurrentUser(null);
     setToken(null);
+    setCurrentUserState(null);
     localStorage.removeItem("auth_user");
     localStorage.removeItem("auth_token");
   };
@@ -48,16 +55,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (token) {
       localStorage.setItem("auth_token", token);
+      refreshUser();
     }
   }, [token]);
 
+  // Sync userData from /api/me into local state when it becomes available
+  useEffect(() => {
+    if (userData?.user) {
+      setCurrentUserState(userData.user);
+      localStorage.setItem("auth_user", JSON.stringify(userData.user));
+    }
+  }, [userData]);
+
   const value: AuthContextValue = {
-    currentUser,
+    currentUser: currentUserState || (userData?.user || null),
     token,
     setAuth,
     logout,
-    match: matchData?.match || null,
-    markets: matchData?.markets || [],
+    match: (matchData as any)?.match || null,
+    markets: (matchData as any)?.markets || [],
     isLoadingMatch,
     refreshMatch,
   };

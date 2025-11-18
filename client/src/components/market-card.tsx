@@ -50,7 +50,7 @@ export function MarketCard({ market, match, onPlaceBet, isAuthenticated }: Marke
       <CardContent>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {market.outcomes.map((outcome) => {
-            const odds = oddsData?.odds?.[outcome.id];
+            const odds = (oddsData as any)?.odds?.[outcome.id];
             const description = getOutcomeDescription(outcome);
 
             return (

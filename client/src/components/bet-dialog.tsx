@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertBetSchema, type Market, type Outcome } from "@shared/schema";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export function BetDialog({ open, onOpenChange, market, outcome }: BetDialogProp
     }
   }, [open, market, refetchOdds]);
 
-  const currentOdds = outcome && oddsData?.odds ? oddsData.odds[outcome.id] : null;
+  const currentOdds = outcome && (oddsData as any)?.odds ? (oddsData as any).odds[outcome.id] : null;
   const potentialPayout = form.watch("amount") && currentOdds 
     ? form.watch("amount") * currentOdds 
     : 0;
@@ -69,6 +69,11 @@ export function BetDialog({ open, onOpenChange, market, outcome }: BetDialogProp
       if (currentUser && token) {
         setAuth(response.user, token);
       }
+
+      // Refresh user's bets list
+      queryClient.invalidateQueries({ queryKey: ["/api/my-bets"] });
+      // Refresh odds for this market so My Bets shows current odds immediately
+      queryClient.invalidateQueries({ queryKey: ["/api/markets", market.id, "odds"] });
 
       toast({
         title: "Bet placed!",

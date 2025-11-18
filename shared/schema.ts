@@ -76,6 +76,8 @@ export const betSchema = z.object({
   outcomeId: z.string(),
   amount: z.number(),
   oddsAtPlacement: z.number(),
+  status: z.enum(["pending", "won", "lost"]).optional(),
+  payout: z.number().optional(),
   createdAt: z.string(),
 });
 
@@ -94,6 +96,7 @@ export const depositRequestSchema = z.object({
   userId: z.string(),
   amount: z.number(),
   acceptedDisclaimer: z.boolean(),
+  status: z.enum(["pending", "approved", "rejected"]),
   createdAt: z.string(),
 });
 
