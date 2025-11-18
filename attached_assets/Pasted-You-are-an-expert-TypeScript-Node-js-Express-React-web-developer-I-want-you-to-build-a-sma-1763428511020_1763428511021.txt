@@ -1,0 +1,746 @@
+You are an expert TypeScript + Node.js + Express + React (web) developer.
+
+I want you to build a small, non-commercial, friends-only betting system as a **web app** that I can run in a single Replit project.
+
+The app is for ONE MATCH only, manually configured by an admin. It’s a private game among friends, with virtual balances – no real payment integration.
+
+IMPORTANT GLOBAL INSTRUCTIONS
+------------------------------
+- This is strictly a private, friends-only app. No real-money payment provider, just virtual balances.
+- You MUST generate actual code, not just descriptions.
+- At the TOP of your answer:
+  1) List ALL files you will create or modify (with paths).
+  2) Then show the full content for each file.
+- Use TypeScript everywhere (backend and frontend).
+- Backend: Node.js + Express + TypeScript, simple in-memory storage (no database).
+- Frontend: React (web) + TypeScript, simple mobile-friendly (responsive) UI.
+- Do NOT use Expo, React Native, or mobile-specific frameworks. Just standard React for the web.
+- Keep dependencies minimal: React, React DOM, maybe React Router, Axios/fetch. No big UI libraries unless truly necessary.
+- The project should be structured as a single repo, suitable for Replit.
+
+PROJECT STRUCTURE
+------------------
+Inside the Replit project, structure it like this:
+
+- `backend/`
+  - Node.js + Express + TypeScript
+- `frontend/`
+  - React web app (TypeScript), responsive design so it works nicely on mobile browsers
+
+Assume (for documentation purposes):
+
+- Backend dev server is started with:
+  - `cd backend && npm run dev`
+- Frontend dev server is started with:
+  - `cd frontend && npm run dev`
+
+(You can also add a root-level script with `concurrently` to run both, but keep it simple.)
+
+UNAUTHENTICATED (GUEST) ACCESS REQUIREMENT
+------------------------------------------
+- Unauthenticated (not logged-in) users MUST be able to:
+  - See the single match information.
+  - See all markets and outcomes.
+  - See the current **display odds** for each outcome.
+- Guests CANNOT:
+  - Deposit virtual balance.
+  - Place bets.
+  - Access admin functionality.
+- On the frontend:
+  - The main page should support **guest mode** if there is no logged-in user:
+    - Show match info, markets and odds.
+    - Instead of deposit / bet actions, show a “Login / Register to bet” button that navigates to the auth page.
+
+SHARED DOMAIN MODELS
+---------------------
+Define these types in `backend/src/types.ts` and make sure the backend APIs return JSON matching these shapes so the frontend can define matching TypeScript interfaces (e.g. in `frontend/src/types.ts`).
+
+### User
+
+```ts
+type User = {
+  id: string;
+  username: string;
+  passwordHash: string;  // For now, can be plain text or a naive hash. Add TODO for real hashing.
+  isAdmin: boolean;
+  balance: number;       // virtual EUR balance
+};
+Match
+There is exactly ONE match in the system, initially defined in memory but editable by an admin from the admin panel.
+type Match = {
+  id: string;
+  homeTeam: string;
+  awayTeam: string;
+  startTime: string;  // ISO string
+  lockTime: string;   // ISO string, typically 30 minutes before startTime
+
+  // Filled by admin AFTER the match:
+  homeGoals?: number;
+  awayGoals?: number;
+  fightOccurred?: boolean; // For fight yes/no market
+  totalCards?: number;     // Yellow + red combined
+};
+Market & Outcome
+We have multiple markets for this single match.
+type MarketType = "MATCH_RESULT" | "GOAL_RANGE" | "FIGHT" | "CARD_RANGE";
+
+type Outcome = {
+  id: string;
+  marketId: string;
+  label: string;
+  virtualSeed: number;  // virtual seed amount to shape initial odds
+
+  // Optional metadata based on market type:
+  code?: "HOME" | "DRAW" | "AWAY" | "YES" | "NO";
+
+  // For GOAL_RANGE:
+  minGoals?: number;
+  maxGoals?: number | null;  // null = no upper bound, e.g. 7+ goals
+
+  // For CARD_RANGE:
+  minCards?: number;
+  maxCards?: number | null;  // null = no upper bound, e.g. 3+ cards
+};
+
+type Market = {
+  id: string;
+  matchId: string;
+  type: MarketType;
+  label: string;     // e.g. "Match Result", "Goal Range", "Fight", "Total Cards"
+  lockTime: string;  // use match.lockTime for now
+  outcomes: Outcome[];
+};
+Bet
+Each bet is placed on one outcome in one market for the single match.
+type Bet = {
+  id: string;
+  userId: string;
+  matchId: string;
+  marketId: string;
+  outcomeId: string;
+  amount: number;           // stake in virtual EUR
+  oddsAtPlacement: number;  // decimal odds at the moment user confirmed
+  createdAt: string;        // ISO
+};
+DepositRequest
+type DepositRequest = {
+  id: string;
+  userId: string;
+  amount: number;
+  acceptedDisclaimer: boolean;
+  createdAt: string;  // ISO
+};
+Session
+type Session = {
+  token: string;
+  userId: string;
+};
+POOL & ODDS LOGIC (NO HOUSE RISK)
+For each Market, we use a pure pool (pari-mutuel) system. The app never pays from its own pocket.
+Definitions:
+
+For each outcome j in a Market:
+V_j = outcome.virtualSeed (admin-defined virtual amount)
+`R_j = sum of real bet amounts on that outcome in this market
+While now < market.lockTime (market is OPEN):
+displayStake_j = R_j + V_j
+displayTotal = Σ_j displayStake_j
+If displayStake_j > 0:
+displayOdds_j = displayTotal / displayStake_j
+Else:
+displayOdds_j = null (or not displayed)
+When now >= market.lockTime (market is CLOSED, before settlement):
+No new bets allowed.
+Ignore virtual seeds.
+realTotal = Σ_j R_j
+For each outcome:
+If R_j > 0:
+finalOdds_j = realTotal / R_j
+Else:
+finalOdds_j = null (no bets on that outcome)
+Settlement for a market:
+Let winnerOutcomeId be determined by market type rules.
+relevantBets = all bets with this marketId
+winnerBets = bets where outcomeId === winnerOutcomeId
+realTotal = Σ relevantBets.amount
+winnerTotal = Σ winnerBets.amount
+For each bet in winnerBets:
+payout = (bet.amount / winnerTotal) * realTotal
+Comments to include in code:
+Display odds (before lock) use virtualSeed + real stakes.
+Final odds (for payouts) use only real stakes.
+If there are no winning bets on the winning outcome, then winnerTotal = 0 and there are no payouts for that market (the pool is effectively not distributed).
+MARKET TYPES & WINNING RULES
+MATCH_RESULT
+Market type: "MATCH_RESULT"
+Outcomes (3-way):
+HOME (code "HOME")
+DRAW (code "DRAW")
+AWAY (code "AWAY")
+Admin configures virtualSeed for each outcome.
+Winning rule (after admin sets homeGoals and awayGoals on the match):
+if (homeGoals > awayGoals) -> outcome with code = "HOME"
+if (homeGoals < awayGoals) -> outcome with code = "AWAY"
+else -> outcome with code = "DRAW"
+GOAL_RANGE
+Market type: "GOAL_RANGE"
+Admin defines outcomes like:
+"0–2 goals"
+"3–4 goals"
+"5–6 goals"
+"7+ goals"
+For each outcome:
+minGoals: number
+maxGoals: number | null (null = no upper bound)
+virtualSeed: number
+After the match:
+totalGoals = homeGoals + awayGoals
+Winning outcome: the one where:
+totalGoals >= minGoals && (maxGoals === null || totalGoals <= maxGoals)
+FIGHT (yes/no)
+Market type: "FIGHT"
+Outcomes:
+YES (code "YES")
+NO (code "NO")
+Admin sets virtualSeed for YES and NO.
+After match, admin sets match.fightOccurred: boolean.
+Winning outcome:
+if (fightOccurred === true) -> outcome with code = "YES"
+else -> outcome with code = "NO"
+CARD_RANGE (total yellow + red cards)
+Market type: "CARD_RANGE"
+Admin defines outcomes like:
+"0 cards"
+"1 card"
+"2 cards"
+"3+ cards"
+For each outcome:
+minCards: number
+maxCards: number | null (null = no upper bound)
+virtualSeed: number
+After match, admin sets match.totalCards.
+Winning outcome: the one where:
+
+totalCards >= minCards && (maxCards === null || totalCards <= maxCards)
+BETTING ENGINE FUNCTIONS
+In backend/src/bettingEngine.ts, implement pure functions:
+function calculateDisplayOdds(
+  market: Market,
+  outcomes: Outcome[],
+  bets: Bet[],
+  now: Date
+): Record<string, number | null>;
+
+function canPlaceBet(market: Market, now: Date): boolean;
+
+function calculateFinalOdds(
+  market: Market,
+  outcomes: Outcome[],
+  bets: Bet[]
+): Record<string, number | null>;
+
+function getWinningOutcomeIdForMarket(
+  market: Market,
+  outcomes: Outcome[],
+  match: Match
+): string | null;
+
+function settleMarket(
+  market: Market,
+  outcomes: Outcome[],
+  bets: Bet[],
+  match: Match
+): { userId: string; betId: string; payout: number }[];
+
+function placeBet(
+  existingBets: Bet[],
+  newBetInput: {
+    userId: string;
+    matchId: string;
+    marketId: string;
+    outcomeId: string;
+    amount: number;
+  },
+  market: Market,
+  outcomes: Outcome[],
+  now: Date
+): Bet;
+placeBet should:
+Assume higher-level calling code already checked:
+user is authenticated
+user balance is enough
+Check canPlaceBet(market, now), throw error if closed.
+Compute current display odds for the selected outcome using calculateDisplayOdds.
+If the odds for that outcome are null, throw an error (cannot place bet when there is no odds).
+Set bet.oddsAtPlacement to those odds.
+Generate id and createdAt for the bet.
+Return the created Bet.
+BACKEND IMPLEMENTATION
+Implement a simple in-memory backend in backend/:
+Files (example):
+
+backend/src/types.ts // shared types
+backend/src/store.ts // in-memory arrays for users, sessions, match, markets, outcomes, bets, depositRequests
+backend/src/bettingEngine.ts
+backend/src/middleware/auth.ts
+backend/src/authRoutes.ts
+backend/src/betRoutes.ts
+backend/src/adminRoutes.ts
+backend/src/server.ts
+Use Express with JSON body parsing and CORS enabled (so the React frontend can call it).
+In-memory store (store.ts)
+Should contain:
+users: User[];
+sessions: Session[];
+match: Match | null; // single match
+markets: Market[];
+outcomes: Outcome[]; // if you prefer a flat list; but markets also embed outcomes
+bets: Bet[];
+depositRequests: DepositRequest[];
+Seed data:
+One admin user:
+username: "admin"
+passwordHash: "admin" (TODO real hashing)
+isAdmin: true
+balance: 0
+One default match:
+Example teams: "Our FC" vs "Rivals FC"
+startTime = some future date
+lockTime = 30 minutes before startTime
+Markets for that match:
+MATCH_RESULT (3 outcomes: HOME/DRAW/AWAY with codes)
+GOAL_RANGE (e.g. 0–2, 3–4, 5–6, 7+)
+FIGHT (YES/NO with codes)
+CARD_RANGE (e.g. 0, 1, 2, 3+)
+All markets should belong to the single match.
+Auth & Sessions
+Create a simple auth middleware using sessions:
+Store sessions in memory as { token: string; userId: string }[].
+Read Authorization: Bearer <token> header.
+authMiddleware:
+If token is valid, find the user and attach req.user.
+If not, respond with 401 on protected routes.
+Auth routes (authRoutes.ts)
+POST /api/register
+Body: { username, password }
+Create new user:
+isAdmin = false
+balance = 0
+Check for duplicate username.
+Save user with a naive passwordHash (plain text is fine for now, with a TODO).
+Create a session token and store in memory.
+Return:
+{
+  "user": { ...publicUserWithoutPasswordHash },
+  "token": "<sessionToken>"
+}
+POST /api/login
+Body: { username, password }
+Check credentials; if ok:
+Create a new session token or reuse existing.
+Return { user, token }.
+PUBLIC (NO AUTH) ROUTES
+These MUST be accessible WITHOUT authentication:
+GET /api/match
+
+Returns the single match plus its markets and outcomes:
+{
+  "match": { ... },
+  "markets": [ ... ]
+}
+GET /api/markets/:marketId/odds
+Compute current display odds for that market using calculateDisplayOdds.
+Get all bets for this market from the in-memory store.
+Return:
+{
+  "odds": {
+    "<outcomeId>": number | null,
+    ...
+  }
+}
+These two routes will be used both by guest users and logged-in users.
+Protected routes (auth required)
+Deposit & Balance (betRoutes.ts)
+POST /api/deposit
+Auth required.
+Body: { amount: number, acceptedDisclaimer: boolean }
+If acceptedDisclaimer !== true, return 400.
+Create DepositRequest with acceptedDisclaimer flag.
+Immediately add amount to user.balance (simple version).
+Return updated public user.
+(Optional) GET /api/me can return the current user object, but it is not strictly required if other endpoints already return updated user data.
+Placing bets (betRoutes.ts)
+POST /api/bets
+Auth required.
+Body: { marketId, outcomeId, amount }
+Flow:
+Find the single match.
+Find the requested market and outcomes for that market.
+Check canPlaceBet(market, now) (now < market.lockTime).
+Check user.balance >= amount.
+Use placeBet:
+placeBet internally calls calculateDisplayOdds and sets oddsAtPlacement.
+Deduct amount from user.balance.
+Store bet in bets array.
+Return:
+{
+  "user": { ...updatedUser },
+  "bet": { ...createdBet }
+}
+(Optional) You may implement GET /api/my-bets for the current user to retrieve their bets; if you do, the frontend can render a simple bet history list.
+ADMIN ROUTES (adminRoutes.ts)
+All admin routes require:
+Authenticated user
+user.isAdmin === true
+Users & balances
+GET /api/admin/users
+Returns a list of all users (without passwordHash), including:
+id
+username
+isAdmin
+balance
+Optionally include betCount per user.
+POST /api/admin/withdraw
+Body: { userId, amount }
+Find the target user.
+If user.balance >= amount, subtract.
+Return updated user (without passwordHash).
+Bets overview
+GET /api/admin/bets
+Return all bets, optionally decorated with:
+username
+marketLabel
+outcomeLabel
+Example response element:
+{
+  id: string;
+  userId: string;
+  username: string;
+  marketId: string;
+  marketLabel: string;
+  outcomeId: string;
+  outcomeLabel: string;
+  amount: number;
+  oddsAtPlacement: number;
+  createdAt: string;
+}
+Match & market configuration (ADMIN CONFIG PANEL)
+Admin must be able to configure:
+Match basic info (teams and times).
+Virtual seeds for outcomes (to shape the initial odds).
+Implement:
+GET /api/admin/config
+
+Returns current configuration:
+{
+  "match": { ... },
+  "markets": [ ... ]  // each with embedded outcomes
+}
+POST /api/admin/match-config
+Body: { homeTeam, awayTeam, startTime, lockTime }
+Update the single match accordingly.
+Allow editing as long as the match has not been settled yet.
+Return updated match.
+POST /api/admin/outcomes/seeds
+Body:
+{
+  "seeds": [
+    { "outcomeId": "outcome-1", "virtualSeed": 50 },
+    { "outcomeId": "outcome-2", "virtualSeed": 20 }
+  ]
+}
+For each seed entry:
+Find the corresponding outcome in memory.
+Update its virtualSeed.
+Return updated markets with outcomes OR a simple { success: true }.
+Settlement
+POST /api/admin/settle
+Body:
+{
+  "homeGoals": number,
+  "awayGoals": number,
+  "fightOccurred": boolean,
+  "totalCards": number
+}
+Backend:
+Update the single match with these fields.
+For each market:
+Determine winnerOutcomeId via getWinningOutcomeIdForMarket.
+Call settleMarket.
+For each payout:
+Add payout to the winning user’s balance.
+Also compute final odds per market (using calculateFinalOdds).
+Return a summary:
+{
+  "match": { ...updatedMatch },
+  "marketsFinalOdds": {
+    "<marketId>": {
+      "<outcomeId>": number | null,
+      ...
+    }
+  },
+  "payouts": [
+    {
+      "userId": string,
+      "betId": string,
+      "payout": number
+    }
+  ]
+}
+FRONTEND IMPLEMENTATION (React + TypeScript)
+Under frontend/, create a React + TypeScript SPA with simple mobile-friendly styling.
+Use either a simple custom setup or a standard tool like Vite (React + TS). Keep it minimal.
+
+Types and API client
+frontend/src/types.ts should mirror the backend types: User, Match, Market, Outcome, Bet, etc. (without passwordHash on User).
+frontend/src/api/client.ts:
+Store API_BASE_URL, e.g. http://localhost:3000 or relative /api if you proxy.
+Expose helper functions like apiGet, apiPost that:
+use fetch or a minimal HTTP client.
+automatically add Authorization: Bearer <token> if sessionToken exists.
+parse JSON and handle errors.
+Auth context
+Create frontend/src/context/AuthContext.tsx to hold:
+type AuthContextValue = {
+  currentUser: User | null;
+  token: string | null;
+  setAuth: (user: User, token: string) => void;
+  logout: () => void;
+
+  match: Match | null;
+  markets: Market[];
+  refreshMatch: () => Promise<void>;
+};
+Behavior:
+On app startup, call /api/match and populate match and markets.
+When auth state changes, keep match data; it is public anyway.
+Expose hooks like useAuth() for easy access.
+Routing / Pages
+Use React Router or simple manual conditional rendering. A good structure:
+/ → MainPage
+/auth → AuthPage
+/admin → AdminPage (only accessible if currentUser?.isAdmin)
+If a non-admin visits /admin, show an “Access denied” message and/or redirect to /.
+AuthPage (Login / Register)
+UI:
+Toggle between Login / Register with tabs or buttons.
+Inputs:
+username
+password
+Buttons:
+Login
+Register
+Behavior:
+Register:
+Call POST /api/register.
+On success, call setAuth(user, token) and navigate to /.
+Login:
+Call POST /api/login.
+On success, same as above.
+MainPage (guest + normal user)
+This is the main betting UI.
+Layout:
+
+Top section:
+Show match info:
+homeTeam vs awayTeam
+Start time (formatted).
+Lock time (formatted).
+If currentUser exists:
+Show Balance: €123.45.
+Button: Deposit.
+Optional: Button: Logout.
+If currentUser.isAdmin === true, show a link/button to /admin.
+If currentUser is null (guest):
+Show buttons:
+Login
+Register
+These navigate to /auth.
+Deposit modal (only if logged-in):
+Button “Deposit” opens a modal (use simple conditional rendering + overlay).
+Modal contains:
+Numeric input for amount.
+Disclaimer text:
+"I swear I will actually pay this amount in real life.
+If I do not pay, I understand that I am betraying my friends and effectively stealing their money."
+Checkbox / toggle: “I accept this disclaimer”.
+Confirm button (disabled until disclaimer is accepted).
+On confirm:
+Call POST /api/deposit with { amount, acceptedDisclaimer: true }.
+On success, update currentUser.balance.
+Markets list:
+For each Market:
+Show card with market.label.
+For each Outcome in market.outcomes:
+Show:
+outcome label
+current live odds from /api/markets/:marketId/odds
+Fetch odds:
+On initial render, call odds endpoint for each market, or one by one when needed.
+Also refetch odds when opening a bet modal.
+If now >= market.lockTime (compare using lockTime vs current time):
+Show “Betting closed” on that market.
+Disable bet buttons.
+Placing a bet (only if logged in):
+If guest:
+Clicking an outcome should show a simple message like:
+“Login or register to place bets” and/or navigate to /auth.
+If logged in:
+Clicking an outcome opens a bet modal:
+Show:
+market label
+outcome label
+latest odds for that outcome (refetch from /api/markets/:marketId/odds upon opening)
+Input:
+amount (number)
+Info text:
+"Odds can change in the future due to the pool system.
+By placing this bet, I accept the odds shown now and understand that the final odds at settlement may be different."
+Confirm button:
+Calls POST /api/bets with { marketId, outcomeId, amount }.
+On success:
+Update currentUser.balance from response.
+Show a confirmation:
+stake amount
+oddsAtPlacement
+approximate potential payout = amount * oddsAtPlacement.
+Optional: “My Bets” section
+If you implement GET /api/my-bets, show a simple table/list of:
+outcome label
+stake
+oddsAtPlacement
+createdAt
+AdminPage
+Only accessible if currentUser?.isAdmin === true.
+Sections:
+
+Match configuration
+Fetch GET /api/admin/config on mount.
+Show inputs:
+homeTeam
+awayTeam
+startTime (string input, admin enters ISO or date-time string)
+lockTime
+Button “Save Match Config”:
+Calls POST /api/admin/match-config.
+On success, update displayed match and optionally refresh public match (via refreshMatch()).
+Markets & virtual seeds
+From GET /api/admin/config, read markets and outcomes.
+For each market:
+Show its label.
+For each outcome:
+Show label and a number input for virtualSeed.
+Button “Save Seeds”:
+Collect all { outcomeId, virtualSeed } and send to POST /api/admin/outcomes/seeds.
+On success, optionally refresh admin config.
+Users & balances
+Call GET /api/admin/users.
+Show a list (table or cards) of:
+username
+balance
+(optional) betCount
+For each user:
+Input: withdraw amount.
+Button: “Withdraw”.
+Calls POST /api/admin/withdraw with { userId, amount }.
+On success, update the list (either by refetching or by updating local state).
+Bets overview
+Call GET /api/admin/bets.
+Show list of bets with:
+username
+marketLabel
+outcomeLabel
+amount
+oddsAtPlacement
+createdAt (formatted)
+Settlement
+Simple form:
+homeGoals (number input)
+awayGoals (number input)
+fightOccurred (checkbox / toggle)
+totalCards (number input)
+Button “Settle Match”:
+Calls POST /api/admin/settle.
+On success:
+Show basic summary:
+final odds per market
+payouts
+Refresh users (so updated balances are visible).
+UI STYLE
+Use basic HTML/React components:
+div, span, input, button, etc.
+Use CSS or CSS modules or styled-components; keep it simple.
+Design should be mobile-friendly:
+Use flexbox layout.
+Use max-width container for desktop (e.g. center content).
+Make buttons and text inputs reasonably large and touch-friendly.
+Use “cards” for markets:
+Light background, border radius, padding.
+No fancy UI libraries needed; plain CSS is fine.
+STATE & API CLIENT (FRONTEND)
+Use React Context for:
+Auth state: currentUser, token.
+Public data: match, markets.
+API client (api/client.ts) should:
+Accept optional token and add Authorization header when present.
+Throw errors when HTTP status is not in 200–299 range.
+IMPLEMENTATION ORDER
+Please implement in this order and produce ALL the code:
+Backend (backend/):
+
+types.ts
+store.ts with seeded data:
+one admin user
+one default match
+markets and outcomes for that match
+bettingEngine.ts with:
+calculateDisplayOdds
+canPlaceBet
+calculateFinalOdds
+getWinningOutcomeIdForMarket
+settleMarket
+placeBet
+middleware/auth.ts for session-based auth.
+authRoutes.ts for register/login.
+betRoutes.ts for:
+deposit
+place bet
+(optional) my bets
+adminRoutes.ts for:
+list users
+withdraw
+list bets
+match config
+outcome seeds config
+settle match
+server.ts to:
+create the Express app
+enable CORS
+mount routes under /api
+listen on a port (e.g. 3000)
+Frontend (frontend/):
+Create a React + TypeScript setup (e.g. with Vite).
+src/types.ts to mirror backend types.
+src/api/client.ts for API calls.
+src/context/AuthContext.tsx for auth + match/markets state.
+src/App.tsx with routing:
+/ → MainPage
+/auth → AuthPage
+/admin → AdminPage
+src/pages/AuthPage.tsx:
+Login/Register UI
+src/pages/MainPage.tsx:
+Guest + logged-in views
+Deposit modal
+Markets list with odds
+Bet modal
+src/pages/AdminPage.tsx:
+Match config
+Seeds config
+Users & balances
+Bets overview
+Settlement
+Add a root-level README.md explaining:
+How to run the backend: cd backend && npm install && npm run dev.
+How to run the frontend: cd frontend && npm install && npm run dev.
+That friends can open the frontend URL on their phones (mobile browser) and play with the app (it’s responsive).
