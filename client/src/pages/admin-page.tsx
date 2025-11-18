@@ -1,0 +1,557 @@
+import { useState } from "react";
+import { useLocation } from "wouter";
+import { useAuth } from "@/lib/auth-context";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useToast } from "@/hooks/use-toast";
+import { ArrowLeft, Save, DollarSign, Users, Settings as SettingsIcon, CheckCircle } from "lucide-react";
+import { format } from "date-fns";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+export default function AdminPage() {
+  const [, setLocation] = useLocation();
+  const { currentUser } = useAuth();
+  const { toast } = useToast();
+
+  // Check if user is admin
+  if (!currentUser?.isAdmin) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <Card className="max-w-md w-full">
+          <CardHeader>
+            <CardTitle>Access Denied</CardTitle>
+            <CardDescription>You must be an admin to access this page.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={() => setLocation("/")} className="w-full">
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Back to Home
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Header */}
+      <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <div className="container max-w-7xl mx-auto px-4 py-3">
+          <div className="flex items-center justify-between flex-wrap gap-4">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold">Admin Panel</h1>
+              <p className="text-sm text-muted-foreground">Manage match, markets, and users</p>
+            </div>
+            <Button variant="outline" onClick={() => setLocation("/")} data-testid="button-back-home">
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Back to Match
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="container max-w-7xl mx-auto px-4 py-6">
+        <Tabs defaultValue="match" className="space-y-6">
+          <TabsList className="grid w-full grid-cols-2 lg:grid-cols-5">
+            <TabsTrigger value="match" data-testid="tab-match">Match Config</TabsTrigger>
+            <TabsTrigger value="seeds" data-testid="tab-seeds">Virtual Seeds</TabsTrigger>
+            <TabsTrigger value="users" data-testid="tab-users">Users</TabsTrigger>
+            <TabsTrigger value="bets" data-testid="tab-bets">Bets</TabsTrigger>
+            <TabsTrigger value="settle" data-testid="tab-settle">Settlement</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="match">
+            <MatchConfigTab />
+          </TabsContent>
+
+          <TabsContent value="seeds">
+            <VirtualSeedsTab />
+          </TabsContent>
+
+          <TabsContent value="users">
+            <UsersTab />
+          </TabsContent>
+
+          <TabsContent value="bets">
+            <BetsTab />
+          </TabsContent>
+
+          <TabsContent value="settle">
+            <SettlementTab />
+          </TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}
+
+function MatchConfigTab() {
+  const { toast } = useToast();
+  const { data: config, isLoading } = useQuery<{ match: any; markets: any[] }>({
+    queryKey: ["/api/admin/config"],
+  });
+
+  const [formData, setFormData] = useState({
+    homeTeam: "",
+    awayTeam: "",
+    startTime: "",
+    lockTime: "",
+  });
+
+  useState(() => {
+    if (config?.match) {
+      setFormData({
+        homeTeam: config.match.homeTeam || "",
+        awayTeam: config.match.awayTeam || "",
+        startTime: config.match.startTime ? config.match.startTime.slice(0, 16) : "",
+        lockTime: config.match.lockTime ? config.match.lockTime.slice(0, 16) : "",
+      });
+    }
+  });
+
+  const updateMatchMutation = useMutation({
+    mutationFn: async (data: typeof formData) => {
+      return apiRequest("POST", "/api/admin/match-config", {
+        ...data,
+        startTime: new Date(data.startTime).toISOString(),
+        lockTime: new Date(data.lockTime).toISOString(),
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      toast({ title: "Match updated", description: "Match configuration saved successfully." });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Update failed",
+        description: error.message || "Could not update match configuration.",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return <Skeleton className="h-96 w-full" />;
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <SettingsIcon className="w-5 h-5" />
+          Match Configuration
+        </CardTitle>
+        <CardDescription>Configure match details and timing</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="homeTeam">Home Team</Label>
+            <Input
+              id="homeTeam"
+              value={formData.homeTeam}
+              onChange={(e) => setFormData({ ...formData, homeTeam: e.target.value })}
+              placeholder="Enter home team name"
+              data-testid="input-home-team"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="awayTeam">Away Team</Label>
+            <Input
+              id="awayTeam"
+              value={formData.awayTeam}
+              onChange={(e) => setFormData({ ...formData, awayTeam: e.target.value })}
+              placeholder="Enter away team name"
+              data-testid="input-away-team"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="startTime">Match Start Time</Label>
+            <Input
+              id="startTime"
+              type="datetime-local"
+              value={formData.startTime}
+              onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
+              data-testid="input-start-time"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="lockTime">Betting Lock Time</Label>
+            <Input
+              id="lockTime"
+              type="datetime-local"
+              value={formData.lockTime}
+              onChange={(e) => setFormData({ ...formData, lockTime: e.target.value })}
+              data-testid="input-lock-time"
+            />
+          </div>
+        </div>
+
+        <Button
+          onClick={() => updateMatchMutation.mutate(formData)}
+          disabled={updateMatchMutation.isPending}
+          data-testid="button-save-match"
+        >
+          <Save className="w-4 h-4 mr-2" />
+          {updateMatchMutation.isPending ? "Saving..." : "Save Match Config"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function VirtualSeedsTab() {
+  const { toast } = useToast();
+  const { data: config, isLoading } = useQuery<{ match: any; markets: any[] }>({
+    queryKey: ["/api/admin/config"],
+  });
+
+  const [seeds, setSeeds] = useState<Record<string, number>>({});
+
+  useState(() => {
+    if (config?.markets) {
+      const initialSeeds: Record<string, number> = {};
+      config.markets.forEach((market) => {
+        market.outcomes.forEach((outcome: any) => {
+          initialSeeds[outcome.id] = outcome.virtualSeed || 0;
+        });
+      });
+      setSeeds(initialSeeds);
+    }
+  });
+
+  const updateSeedsMutation = useMutation({
+    mutationFn: async (seedsData: Record<string, number>) => {
+      const seedsArray = Object.entries(seedsData).map(([outcomeId, virtualSeed]) => ({
+        outcomeId,
+        virtualSeed,
+      }));
+      return apiRequest("POST", "/api/admin/outcomes/seeds", { seeds: seedsArray });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      toast({ title: "Seeds updated", description: "Virtual seeds saved successfully." });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Update failed",
+        description: error.message || "Could not update virtual seeds.",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return <Skeleton className="h-96 w-full" />;
+  }
+
+  return (
+    <div className="space-y-4">
+      {config?.markets.map((market) => (
+        <Card key={market.id}>
+          <CardHeader>
+            <CardTitle className="text-lg">{market.label}</CardTitle>
+            <CardDescription>Configure virtual seed amounts to shape initial odds</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {market.outcomes.map((outcome: any) => (
+                <div key={outcome.id} className="space-y-2">
+                  <Label htmlFor={`seed-${outcome.id}`}>{outcome.label}</Label>
+                  <Input
+                    id={`seed-${outcome.id}`}
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={seeds[outcome.id] || 0}
+                    onChange={(e) => setSeeds({ ...seeds, [outcome.id]: parseFloat(e.target.value) || 0 })}
+                    data-testid={`input-seed-${outcome.id}`}
+                  />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+
+      <Button
+        onClick={() => updateSeedsMutation.mutate(seeds)}
+        disabled={updateSeedsMutation.isPending}
+        data-testid="button-save-seeds"
+      >
+        <Save className="w-4 h-4 mr-2" />
+        {updateSeedsMutation.isPending ? "Saving..." : "Save All Seeds"}
+      </Button>
+    </div>
+  );
+}
+
+function UsersTab() {
+  const { toast } = useToast();
+  const { data: users, isLoading } = useQuery<any[]>({
+    queryKey: ["/api/admin/users"],
+  });
+
+  const [withdrawAmounts, setWithdrawAmounts] = useState<Record<string, number>>({});
+
+  const withdrawMutation = useMutation({
+    mutationFn: async ({ userId, amount }: { userId: string; amount: number }) => {
+      return apiRequest("POST", "/api/admin/withdraw", { userId, amount });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({ title: "Withdrawal successful", description: "User balance updated." });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Withdrawal failed",
+        description: error.message || "Could not process withdrawal.",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return <Skeleton className="h-96 w-full" />;
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Users className="w-5 h-5" />
+          User Management
+        </CardTitle>
+        <CardDescription>View and manage user balances</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Username</TableHead>
+              <TableHead>Admin</TableHead>
+              <TableHead>Balance</TableHead>
+              <TableHead>Bets</TableHead>
+              <TableHead>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {users?.map((user) => (
+              <TableRow key={user.id} data-testid={`user-row-${user.id}`}>
+                <TableCell className="font-medium">{user.username}</TableCell>
+                <TableCell>{user.isAdmin ? "Yes" : "No"}</TableCell>
+                <TableCell className="font-mono">€{user.balance.toFixed(2)}</TableCell>
+                <TableCell>{user.betCount || 0}</TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={user.balance}
+                      placeholder="Amount"
+                      className="w-24"
+                      value={withdrawAmounts[user.id] || ""}
+                      onChange={(e) =>
+                        setWithdrawAmounts({
+                          ...withdrawAmounts,
+                          [user.id]: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                      data-testid={`input-withdraw-${user.id}`}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!withdrawAmounts[user.id] || withdrawMutation.isPending}
+                      onClick={() =>
+                        withdrawMutation.mutate({ userId: user.id, amount: withdrawAmounts[user.id] })
+                      }
+                      data-testid={`button-withdraw-${user.id}`}
+                    >
+                      <DollarSign className="w-4 h-4 mr-1" />
+                      Withdraw
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BetsTab() {
+  const { data: bets, isLoading } = useQuery<any[]>({
+    queryKey: ["/api/admin/bets"],
+  });
+
+  if (isLoading) {
+    return <Skeleton className="h-96 w-full" />;
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>All Bets</CardTitle>
+        <CardDescription>Overview of all placed bets</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>User</TableHead>
+              <TableHead>Market</TableHead>
+              <TableHead>Outcome</TableHead>
+              <TableHead>Stake</TableHead>
+              <TableHead>Odds</TableHead>
+              <TableHead>Placed At</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {bets?.map((bet) => (
+              <TableRow key={bet.id} data-testid={`bet-row-${bet.id}`}>
+                <TableCell className="font-medium">{bet.username}</TableCell>
+                <TableCell>{bet.marketLabel}</TableCell>
+                <TableCell>{bet.outcomeLabel}</TableCell>
+                <TableCell className="font-mono">€{bet.amount.toFixed(2)}</TableCell>
+                <TableCell className="font-mono">{bet.oddsAtPlacement.toFixed(2)}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {format(new Date(bet.createdAt), "PPp")}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SettlementTab() {
+  const { toast } = useToast();
+  const [formData, setFormData] = useState({
+    homeGoals: 0,
+    awayGoals: 0,
+    fightOccurred: false,
+    totalCards: 0,
+  });
+
+  const settleMutation = useMutation({
+    mutationFn: async (data: typeof formData) => {
+      return apiRequest("POST", "/api/admin/settle", data);
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({
+        title: "Match settled!",
+        description: `${data.payouts?.length || 0} payouts processed successfully.`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Settlement failed",
+        description: error.message || "Could not settle match.",
+      });
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <CheckCircle className="w-5 h-5" />
+          Settle Match
+        </CardTitle>
+        <CardDescription>Enter final match results to settle all markets and distribute payouts</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="homeGoals">Home Team Goals</Label>
+            <Input
+              id="homeGoals"
+              type="number"
+              min="0"
+              value={formData.homeGoals}
+              onChange={(e) => setFormData({ ...formData, homeGoals: parseInt(e.target.value) || 0 })}
+              data-testid="input-home-goals"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="awayGoals">Away Team Goals</Label>
+            <Input
+              id="awayGoals"
+              type="number"
+              min="0"
+              value={formData.awayGoals}
+              onChange={(e) => setFormData({ ...formData, awayGoals: parseInt(e.target.value) || 0 })}
+              data-testid="input-away-goals"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="totalCards">Total Cards (Yellow + Red)</Label>
+            <Input
+              id="totalCards"
+              type="number"
+              min="0"
+              value={formData.totalCards}
+              onChange={(e) => setFormData({ ...formData, totalCards: parseInt(e.target.value) || 0 })}
+              data-testid="input-total-cards"
+            />
+          </div>
+          <div className="space-y-2 flex items-end">
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="fightOccurred"
+                checked={formData.fightOccurred}
+                onCheckedChange={(checked) =>
+                  setFormData({ ...formData, fightOccurred: checked === true })
+                }
+                data-testid="checkbox-fight"
+              />
+              <Label htmlFor="fightOccurred" className="font-normal">
+                Fight occurred during match
+              </Label>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t">
+          <Button
+            onClick={() => settleMutation.mutate(formData)}
+            disabled={settleMutation.isPending}
+            size="lg"
+            className="w-full"
+            data-testid="button-settle-match"
+          >
+            <CheckCircle className="w-4 h-4 mr-2" />
+            {settleMutation.isPending ? "Settling..." : "Settle Match & Process Payouts"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
