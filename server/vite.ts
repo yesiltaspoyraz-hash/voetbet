@@ -20,23 +20,16 @@ export function log(message: string, source = "express") {
 }
 
 export async function setupVite(app: Express, server: Server) {
-  const serverOptions = {
-    middlewareMode: true,
-    hmr: { server },
-    allowedHosts: true as const,
-  };
-
   const vite = await createViteServer({
     ...viteConfig,
     configFile: false,
-    customLogger: {
-      ...viteLogger,
-      error: (msg, options) => {
-        viteLogger.error(msg, options);
-        process.exit(1);
-      },
+    customLogger: viteLogger,
+    // Merge server options from vite.config to preserve allowedHosts, etc.
+    server: {
+      ...(viteConfig as any).server,
+      middlewareMode: true,
+      hmr: { server },
     },
-    server: serverOptions,
     appType: "custom",
   });
 

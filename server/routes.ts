@@ -13,6 +13,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ========== PUBLIC ROUTES (No auth required) ==========
 
   /**
+   * GET /api/health
+   * Simple health check for uptime monitors / Render
+   */
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+
+  /**
    * GET /api/match
    * Returns the single match with all its markets and outcomes
    */
