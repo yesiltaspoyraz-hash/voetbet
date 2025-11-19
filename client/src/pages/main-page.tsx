@@ -197,24 +197,32 @@ export default function MainPage() {
                           <span className="font-mono font-semibold">€{bet.amount.toFixed(2)}</span>
                         </div>
                         <div className="text-sm">
-                          <span className="text-muted-foreground">Odds:</span>{" "}
                           {(() => {
+                            const marketObj = markets.find((m) => m.id === bet.marketId);
+                            const locked = marketObj ? new Date(marketObj.lockTime) <= new Date() : false;
                             const currentOdds = oddsByMarket[bet.marketId]?.[bet.outcomeId];
                             return (
-                              <span className="font-mono font-semibold">{(currentOdds ?? bet.oddsAtPlacement).toFixed(2)}</span>
+                              <>
+                                <span className="text-muted-foreground">{locked ? "Final odds:" : "Odds:"}</span>{" "}
+                                <span className="font-mono font-semibold">{(currentOdds ?? bet.oddsAtPlacement).toFixed(2)}</span>
+                                {locked && <span className="ml-2"><Badge variant="secondary">Locked</Badge></span>}
+                              </>
                             );
                           })()}
                         </div>
-                        {bet.status === "pending" && (
-                          <div className="space-y-1">
-                            <Badge variant="secondary">Pending</Badge>
-                            <div className="text-xs text-muted-foreground">
-                              Potential: €{(
-                                bet.amount * (oddsByMarket[bet.marketId]?.[bet.outcomeId] ?? bet.oddsAtPlacement)
-                              ).toFixed(2)}
+                        {bet.status === "pending" && (() => {
+                          const marketObj = markets.find((m) => m.id === bet.marketId);
+                          const locked = marketObj ? new Date(marketObj.lockTime) <= new Date() : false;
+                          const displayOdds = oddsByMarket[bet.marketId]?.[bet.outcomeId] ?? bet.oddsAtPlacement;
+                          return (
+                            <div className="space-y-1">
+                              <Badge variant="secondary">{locked ? "Locked" : "Pending"}</Badge>
+                              <div className="text-xs text-muted-foreground">
+                                {locked ? "Final potential:" : "Potential:"} €{(bet.amount * displayOdds).toFixed(2)}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                         {bet.status === "won" && (
                           <div>
                             <Badge className="bg-green-600 text-white">Won</Badge>

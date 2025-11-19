@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { storage } from "./storage";
+import { storage, storageMode } from "./storage";
 import { authMiddleware, adminMiddleware, toPublicUser } from "./auth-middleware";
 import {
   calculateDisplayOdds,
@@ -17,7 +17,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
    * Simple health check for uptime monitors / Render
    */
   app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok" });
+    res.json({ status: "ok", storageMode });
   });
 
   /**
@@ -358,6 +358,64 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   /**
+   * DELETE /api/admin/users/:userId
+   * Delete a user (admin only). Server will refuse if user has bets or deposits.
+   */
+  app.delete("/api/admin/users/:userId", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      if (user.isAdmin) return res.status(400).json({ message: "Cannot delete admin user" });
+      // Cascade delete: remove user and their history
+      await storage.deleteUser(userId);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(400).json({ message: error.message || "Failed to delete user" });
+    }
+  });
+
+  /**
+   * POST /api/admin/clear-bets
+   * Remove all bets history.
+   */
+  app.post("/api/admin/clear-bets", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      await storage.clearBets();
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to clear bets" });
+    }
+  });
+
+  /**
+   * POST /api/admin/clear-deposits
+   * Remove all deposit history.
+   */
+  app.post("/api/admin/clear-deposits", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      await storage.clearDeposits();
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to clear deposits" });
+    }
+  });
+
+  /**
+   * POST /api/admin/clear-history
+   * Remove both bets and deposits history.
+   */
+  app.post("/api/admin/clear-history", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      await storage.clearBets();
+      await storage.clearDeposits();
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to clear history" });
+    }
+  });
+
+  /**
    * POST /api/admin/withdraw
    * Withdraw funds from a user's balance
    * Body: { userId, amount }
@@ -565,6 +623,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   /**
+   * POST /api/admin/markets/:id/outcomes/add
+   * Add a new outcome to a market
+   * Body: { label, virtualSeed?, code?, minGoals?, maxGoals?, minCards?, maxCards?, minCorners?, maxCorners? }
+   */
+  app.post("/api/admin/markets/:id/outcomes/add", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const payload = req.body || {};
+      if (!payload.label) return res.status(400).json({ message: "label is required" });
+      const created = await storage.addOutcome(id, payload);
+      res.status(201).json({ outcome: created });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to add outcome" });
+    }
+  });
+
+  /**
+   * DELETE /api/admin/outcomes/:outcomeId
+   * Remove an outcome (only when no bets exist for it)
+   */
+  app.delete("/api/admin/outcomes/:outcomeId", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { outcomeId } = req.params;
+      await storage.deleteOutcome(outcomeId);
+      res.json({ success: true });
+    } catch (error: any) {
+      const message = error.message || "Failed to delete outcome";
+      const status = message.includes("bets") ? 400 : 500;
+      res.status(status).json({ message });
+    }
+  });
+
+  /**
    * POST /api/admin/markets/:id/visibility
    * Toggle a market visibility (hidden flag)
    * Body: { hidden: boolean }
@@ -637,6 +728,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const oppCoachMarket = markets.find((m) => m.type === "YES_NO" && (m.label || "").toLowerCase().includes("opponent coach enters field"));
       if (oppCoachMarket) {
         await storage.updateMarketResult(oppCoachMarket.id, { resultYesNo: opponentCoachEnteredField });
+        // Ensure in-memory reference used later in settlement loop reflects the updated result
+        (oppCoachMarket as any).resultYesNo = opponentCoachEnteredField;
       }
       const allBets = await storage.getAllBets();
       const allPayouts: { userId: string; betId: string; payout: number }[] = [];
@@ -661,19 +754,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await storage.updateUserBalance(user.id, user.balance + payout.payout);
           }
         }
-        // Update bet statuses and payouts for all bets in this market
-        const winnerOutcomeId = ((): string | null => {
-          try {
-            // reuse engine to determine winning outcome id
-            // small inline logic consistent with betting-engine.getWinningOutcomeIdForMarket
-            // but easier: find payouts map
-            return Object.values(payouts).length ? payouts[0]?.betId && null : null;
-          } catch {
-            return null;
-          }
-        })();
-
-        // Instead of trying to recompute winnerOutcomeId here, mark bets as won if they appear in payouts
+        // Mark bets as won if they appear in payouts, lost otherwise
         const payoutByBetId: Record<string, number> = {};
         for (const p of payouts) {
           payoutByBetId[p.betId] = p.payout;

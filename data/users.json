@@ -1,0 +1,37 @@
+{
+  "fff93464-3a60-4ce4-9719-2d6966c5e139": {
+    "id": "fff93464-3a60-4ce4-9719-2d6966c5e139",
+    "username": "admin",
+    "passwordHash": "bunudahacklemeya",
+    "isAdmin": true,
+    "balance": 100
+  },
+  "61bb015a-3dd2-48a1-a0ec-1d9094094925": {
+    "id": "61bb015a-3dd2-48a1-a0ec-1d9094094925",
+    "username": "admin",
+    "passwordHash": "bunudahacklemeya",
+    "isAdmin": true,
+    "balance": 0
+  },
+  "0adfc189-3f83-44d5-93ec-dbb21c30e895": {
+    "id": "0adfc189-3f83-44d5-93ec-dbb21c30e895",
+    "username": "admin",
+    "passwordHash": "bunudahacklemeya",
+    "isAdmin": true,
+    "balance": 0
+  },
+  "96a55f10-a7df-4b68-a60a-56d8198c81df": {
+    "id": "96a55f10-a7df-4b68-a60a-56d8198c81df",
+    "username": "testuser",
+    "passwordHash": "pw1234",
+    "isAdmin": false,
+    "balance": 0
+  },
+  "d40fce30-aa00-412e-b2b3-66399a2b6e0d": {
+    "id": "d40fce30-aa00-412e-b2b3-66399a2b6e0d",
+    "username": "test123",
+    "passwordHash": "pw1234",
+    "isAdmin": false,
+    "balance": 0
+  }
+}

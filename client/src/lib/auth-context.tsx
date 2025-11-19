@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { queryClient } from "./queryClient";
 import type { PublicUser, Match, Market } from "@shared/schema";
 
 interface AuthContextValue {
@@ -52,6 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCurrentUserState(null);
     localStorage.removeItem("auth_user");
     localStorage.removeItem("auth_token");
+    // Clear cached profile query so UI doesn't fallback to stale data
+    queryClient.removeQueries({ queryKey: ["/api/me"], exact: true });
   };
 
   // Update token in queryClient default options when it changes
@@ -71,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [userData]);
 
   const value: AuthContextValue = {
-    currentUser: currentUserState || (userData?.user || null),
+    currentUser: token ? (currentUserState || (userData?.user || null)) : null,
     token,
     setAuth,
     logout,

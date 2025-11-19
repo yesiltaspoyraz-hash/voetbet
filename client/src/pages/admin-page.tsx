@@ -278,6 +278,8 @@ function VirtualSeedsTab() {
 
   const [seeds, setSeeds] = useState<Record<string, number>>({});
   const [defs, setDefs] = useState<Record<string, any>>({});
+  const [newOutcomesByMarket, setNewOutcomesByMarket] = useState<Record<string, any[]>>({});
+  const [deletedOutcomeIds, setDeletedOutcomeIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (config?.markets) {
@@ -292,12 +294,16 @@ function VirtualSeedsTab() {
             maxGoals: outcome.maxGoals ?? undefined,
             minCards: outcome.minCards ?? undefined,
             maxCards: outcome.maxCards ?? undefined,
+            minCorners: outcome.minCorners ?? undefined,
+            maxCorners: outcome.maxCorners ?? undefined,
             code: outcome.code,
           };
         });
       });
       setSeeds(initialSeeds);
       setDefs(initialDefs);
+      setNewOutcomesByMarket({});
+      setDeletedOutcomeIds(new Set());
     }
   }, [config]);
 
@@ -337,19 +343,7 @@ function VirtualSeedsTab() {
     },
   });
 
-  const updateOutcomeDefsMutation = useMutation({
-    mutationFn: async ({ marketId, outcomes }: { marketId: string; outcomes: any[] }) => {
-      return apiRequest("POST", `/api/admin/markets/${marketId}/outcomes/definitions`, { outcomes });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
-      toast({ title: "Outcome definitions updated" });
-    },
-    onError: (error: any) => {
-      toast({ variant: "destructive", title: "Update failed", description: error.message || "Could not update outcomes." });
-    },
-  });
+  // No per-market save; we'll orchestrate a single save at the bottom
 
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
@@ -380,7 +374,7 @@ function VirtualSeedsTab() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {market.outcomes.map((outcome: any) => (
+              {market.outcomes.filter((o: any) => !deletedOutcomeIds.has(o.id)).map((outcome: any) => (
                 <div key={outcome.id} className="space-y-2">
                   <Label htmlFor={`seed-${outcome.id}`}>{outcome.label}</Label>
                   <Input
@@ -392,6 +386,27 @@ function VirtualSeedsTab() {
                     onChange={(e) => setSeeds({ ...seeds, [outcome.id]: parseFloat(e.target.value) || 0 })}
                     data-testid={`input-seed-${outcome.id}`}
                   />
+                  <div className="text-right">
+                    <Button variant="ghost" size="sm" onClick={() => setDeletedOutcomeIds(new Set(Array.from(deletedOutcomeIds).concat(outcome.id)))}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              {(newOutcomesByMarket[market.id] || []).map((o, idx) => (
+                <div key={`new-${market.id}-${idx}`} className="space-y-2">
+                  <Label>New Outcome Label</Label>
+                  <Input value={o.label} onChange={(e) => {
+                    const list = [...(newOutcomesByMarket[market.id] || [])];
+                    list[idx] = { ...list[idx], label: e.target.value };
+                    setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                  }} />
+                  <Label>Virtual Seed</Label>
+                  <Input type="number" value={o.virtualSeed ?? 0} onChange={(e) => {
+                    const list = [...(newOutcomesByMarket[market.id] || [])];
+                    list[idx] = { ...list[idx], virtualSeed: parseFloat(e.target.value) || 0 };
+                    setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                  }} />
                 </div>
               ))}
             </div>
@@ -399,7 +414,7 @@ function VirtualSeedsTab() {
             <div className="mt-6 space-y-4">
               <div className="text-sm font-medium">Outcome Definitions</div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {market.outcomes.map((outcome: any) => (
+                {market.outcomes.filter((o: any) => !deletedOutcomeIds.has(o.id)).map((outcome: any) => (
                   <div key={`def-${outcome.id}`} className="space-y-2 p-3 border rounded-md">
                     <Label htmlFor={`label-${outcome.id}`}>Label</Label>
                     <Input
@@ -480,51 +495,182 @@ function VirtualSeedsTab() {
                         </div>
                       </div>
                     )}
+                    <div className="text-right">
+                      <Button variant="ghost" size="sm" onClick={() => setDeletedOutcomeIds(new Set(Array.from(deletedOutcomeIds).concat(outcome.id)))}>
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+
+                {(newOutcomesByMarket[market.id] || []).map((o, idx) => (
+                  <div key={`def-new-${market.id}-${idx}`} className="space-y-2 p-3 border rounded-md">
+                    <Label>Label</Label>
+                    <Input value={o.label || ""} onChange={(e) => {
+                      const list = [...(newOutcomesByMarket[market.id] || [])];
+                      list[idx] = { ...list[idx], label: e.target.value };
+                      setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                    }} />
+                    {market.type === "GOAL_RANGE" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label>Min Goals</Label>
+                          <Input type="number" value={o.minGoals ?? ""} onChange={(e) => {
+                            const list = [...(newOutcomesByMarket[market.id] || [])];
+                            list[idx] = { ...list[idx], minGoals: e.target.value === "" ? undefined : parseInt(e.target.value) };
+                            setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                          }} />
+                        </div>
+                        <div>
+                          <Label>Max Goals</Label>
+                          <Input type="number" value={o.maxGoals ?? ""} onChange={(e) => {
+                            const list = [...(newOutcomesByMarket[market.id] || [])];
+                            list[idx] = { ...list[idx], maxGoals: e.target.value === "" ? undefined : parseInt(e.target.value) };
+                            setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                          }} />
+                        </div>
+                      </div>
+                    )}
+                    {market.type === "CARD_RANGE" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label>Min Cards</Label>
+                          <Input type="number" value={o.minCards ?? ""} onChange={(e) => {
+                            const list = [...(newOutcomesByMarket[market.id] || [])];
+                            list[idx] = { ...list[idx], minCards: e.target.value === "" ? undefined : parseInt(e.target.value) };
+                            setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                          }} />
+                        </div>
+                        <div>
+                          <Label>Max Cards (blank = 3+)</Label>
+                          <Input type="number" value={o.maxCards ?? ""} onChange={(e) => {
+                            const list = [...(newOutcomesByMarket[market.id] || [])];
+                            list[idx] = { ...list[idx], maxCards: e.target.value === "" ? null : parseInt(e.target.value) };
+                            setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                          }} />
+                        </div>
+                      </div>
+                    )}
+                    {market.type === "CORNER_RANGE" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label>Min Corners</Label>
+                          <Input type="number" value={o.minCorners ?? ""} onChange={(e) => {
+                            const list = [...(newOutcomesByMarket[market.id] || [])];
+                            list[idx] = { ...list[idx], minCorners: e.target.value === "" ? undefined : parseInt(e.target.value) };
+                            setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                          }} />
+                        </div>
+                        <div>
+                          <Label>Max Corners (blank = 10+)</Label>
+                          <Input type="number" value={o.maxCorners ?? ""} onChange={(e) => {
+                            const list = [...(newOutcomesByMarket[market.id] || [])];
+                            list[idx] = { ...list[idx], maxCorners: e.target.value === "" ? null : parseInt(e.target.value) };
+                            setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                          }} />
+                        </div>
+                      </div>
+                    )}
+                    <div className="text-right">
+                      <Button variant="ghost" size="sm" onClick={() => {
+                        const list = [...(newOutcomesByMarket[market.id] || [])];
+                        list.splice(idx, 1);
+                        setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                      }}>Delete</Button>
+                    </div>
                   </div>
                 ))}
               </div>
-
-              <Button
-                onClick={() => {
-                  const outcomes = market.outcomes.map((o: any) => {
-                    const d = defs[o.id] || {};
-                    const payload: any = { id: o.id, label: d.label };
-                    if (market.type === "GOAL_RANGE") {
-                      payload.minGoals = d.minGoals;
-                      payload.maxGoals = d.maxGoals;
-                    }
-                    if (market.type === "CARD_RANGE") {
-                      payload.minCards = d.minCards;
-                      payload.maxCards = d.maxCards;
-                    }
-                    if (market.type === "CORNER_RANGE") {
-                      payload.minCorners = d.minCorners;
-                      payload.maxCorners = d.maxCorners;
-                    }
-                    return payload;
-                  });
-                  updateOutcomeDefsMutation.mutate({ marketId: market.id, outcomes });
-                }}
-                disabled={updateOutcomeDefsMutation.isPending}
-                data-testid={`button-save-outcomes-${market.id}`}
-              >
-                <Save className="w-4 h-4 mr-2" />
-                {updateOutcomeDefsMutation.isPending ? "Saving..." : "Save Outcome Definitions"}
-              </Button>
+              <div className="pt-2">
+                <Button variant="outline" size="sm" onClick={() => {
+                  const list = [...(newOutcomesByMarket[market.id] || [])];
+                  list.push({ label: "", virtualSeed: 0 });
+                  setNewOutcomesByMarket({ ...newOutcomesByMarket, [market.id]: list });
+                }}>Add Outcome</Button>
+              </div>
             </div>
           </CardContent>
         </Card>
       ))}
 
-      <Button
-        onClick={() => updateSeedsMutation.mutate(seeds)}
-        disabled={updateSeedsMutation.isPending}
-        data-testid="button-save-seeds"
-      >
-        <Save className="w-4 h-4 mr-2" />
-        {updateSeedsMutation.isPending ? "Saving..." : "Save All Seeds"}
-      </Button>
+      <SaveAllButton
+        markets={config?.markets || []}
+        seeds={seeds}
+        defs={defs}
+        newOutcomesByMarket={newOutcomesByMarket}
+        deletedOutcomeIds={deletedOutcomeIds}
+      />
     </div>
+  );
+}
+
+function SaveAllButton({ markets, seeds, defs, newOutcomesByMarket, deletedOutcomeIds }: { markets: any[]; seeds: Record<string, number>; defs: Record<string, any>; newOutcomesByMarket: Record<string, any[]>; deletedOutcomeIds: Set<string>; }) {
+  const { toast } = useToast();
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      // 1) Delete outcomes
+      for (const id of Array.from(deletedOutcomeIds)) {
+        await apiRequest("DELETE", `/api/admin/outcomes/${id}`);
+      }
+
+      // 2) Add new outcomes per market
+      const tempToReal: Record<string, string> = {};
+      for (const market of markets) {
+        const list = newOutcomesByMarket[market.id] || [];
+        for (let i = 0; i < list.length; i++) {
+          const n = list[i];
+          const created = await apiRequest("POST", `/api/admin/markets/${market.id}/outcomes/add`, n);
+          const newId = (created as any).outcome.id;
+          // Move seed & defs
+          if (n.virtualSeed !== undefined) {
+            seeds[newId] = n.virtualSeed;
+          }
+          defs[newId] = {
+            label: n.label,
+            minGoals: n.minGoals,
+            maxGoals: n.maxGoals,
+            minCards: n.minCards,
+            maxCards: n.maxCards,
+            minCorners: n.minCorners,
+            maxCorners: n.maxCorners,
+          };
+        }
+      }
+
+      // 3) Update definitions per market
+      for (const market of markets) {
+        const outcomesPayload: any[] = [];
+        const outcomes = market.outcomes.filter((o: any) => !deletedOutcomeIds.has(o.id));
+        for (const o of outcomes) {
+          const d = defs[o.id] || {};
+          const payload: any = { id: o.id, label: d.label };
+          if (market.type === "GOAL_RANGE") { payload.minGoals = d.minGoals; payload.maxGoals = d.maxGoals; }
+          if (market.type === "CARD_RANGE") { payload.minCards = d.minCards; payload.maxCards = d.maxCards; }
+          if (market.type === "CORNER_RANGE") { payload.minCorners = d.minCorners; payload.maxCorners = d.maxCorners; }
+          outcomesPayload.push(payload);
+        }
+        await apiRequest("POST", `/api/admin/markets/${market.id}/outcomes/definitions`, { outcomes: outcomesPayload });
+      }
+
+      // 4) Update all seeds in one go
+      const seedsArray = Object.entries(seeds).map(([outcomeId, virtualSeed]) => ({ outcomeId, virtualSeed }));
+      await apiRequest("POST", "/api/admin/outcomes/seeds", { seeds: seedsArray });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      toast({ title: "Saved", description: "All outcome changes and seeds saved." });
+    },
+    onError: (error: any) => {
+      toast({ variant: "destructive", title: "Save failed", description: error.message || "Could not save changes." });
+    },
+  });
+
+  return (
+    <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} data-testid="button-save-all">
+      <Save className="w-4 h-4 mr-2" />
+      {saveMutation.isPending ? "Saving..." : "Save All Changes"}
+    </Button>
   );
 }
 
@@ -585,6 +731,41 @@ function UsersTab() {
         <CardDescription>View and manage user balances</CardDescription>
       </CardHeader>
       <CardContent>
+        <div className="flex items-center gap-2 mb-4">
+          <Button variant="outline" size="sm" onClick={() => {
+            if (!confirm("Are you sure you want to clear ALL bets history? This cannot be undone.")) return;
+            apiRequest("POST", "/api/admin/clear-bets").then(() => {
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/bets"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+              toast({ title: "Bets cleared" });
+            }).catch((err) => {
+              toast({ variant: "destructive", title: "Clear failed", description: err.message || "Could not clear bets." });
+            });
+          }}>Clear Bets</Button>
+
+          <Button variant="outline" size="sm" onClick={() => {
+            if (!confirm("Are you sure you want to clear ALL deposit requests? This cannot be undone.")) return;
+            apiRequest("POST", "/api/admin/clear-deposits").then(() => {
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/deposits"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+              toast({ title: "Deposits cleared" });
+            }).catch((err) => {
+              toast({ variant: "destructive", title: "Clear failed", description: err.message || "Could not clear deposits." });
+            });
+          }}>Clear Deposits</Button>
+
+          <Button variant="destructive" size="sm" onClick={() => {
+            if (!confirm("Are you absolutely sure you want to clear ALL bets AND deposits history? This cannot be undone.")) return;
+            apiRequest("POST", "/api/admin/clear-history").then(() => {
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/bets"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/deposits"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+              toast({ title: "All history cleared" });
+            }).catch((err) => {
+              toast({ variant: "destructive", title: "Clear failed", description: err.message || "Could not clear history." });
+            });
+          }}>Clear All History</Button>
+        </div>
         <Table>
           <TableHeader>
             <TableRow>
@@ -662,6 +843,24 @@ function UsersTab() {
                       >
                         <DollarSign className="w-4 h-4 mr-1" />
                         Withdraw
+                      </Button>
+                    </div>
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => {
+                          if (!confirm(`Are you sure you want to delete user '${user.username}'? This cannot be undone.`)) return;
+                          apiRequest("DELETE", `/api/admin/users/${user.id}`).then(() => {
+                            queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+                            toast({ title: "User deleted" });
+                          }).catch((err) => {
+                            toast({ variant: "destructive", title: "Delete failed", description: err.message || "Could not delete user." });
+                          });
+                        }}
+                        data-testid={`button-delete-${user.id}`}
+                      >
+                        Delete
                       </Button>
                     </div>
                   </div>

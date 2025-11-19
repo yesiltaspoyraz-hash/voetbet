@@ -1,0 +1,207 @@
+{
+  "daaf8bd2-0446-4cbf-ad22-669f537f1471": {
+    "id": "daaf8bd2-0446-4cbf-ad22-669f537f1471",
+    "matchId": "ba1f8cb0-02e4-4053-9feb-780c16b43a35",
+    "type": "MATCH_RESULT",
+    "label": "Match Result",
+    "lockTime": "2025-11-19T21:19:50.177Z",
+    "hidden": false,
+    "outcomes": [
+      {
+        "id": "7c660a45-8880-45a9-92d9-77c5a7ef6af8",
+        "marketId": "daaf8bd2-0446-4cbf-ad22-669f537f1471",
+        "label": "Home Win",
+        "virtualSeed": 50,
+        "code": "HOME"
+      },
+      {
+        "id": "b09161d7-3842-463c-915a-fbe9d59929ad",
+        "marketId": "daaf8bd2-0446-4cbf-ad22-669f537f1471",
+        "label": "Draw",
+        "virtualSeed": 30,
+        "code": "DRAW"
+      },
+      {
+        "id": "8d0aae62-28e1-4029-b5e6-76e20e0a52fd",
+        "marketId": "daaf8bd2-0446-4cbf-ad22-669f537f1471",
+        "label": "Away Win",
+        "virtualSeed": 40,
+        "code": "AWAY"
+      }
+    ]
+  },
+  "4eac34d8-359f-450e-874c-8d5cfce35fa7": {
+    "id": "4eac34d8-359f-450e-874c-8d5cfce35fa7",
+    "matchId": "ba1f8cb0-02e4-4053-9feb-780c16b43a35",
+    "type": "GOAL_RANGE",
+    "label": "Total Goals",
+    "lockTime": "2025-11-19T21:19:50.177Z",
+    "hidden": false,
+    "outcomes": [
+      {
+        "id": "9cc3c9e7-cffe-442f-aa4b-ba668624aa33",
+        "marketId": "4eac34d8-359f-450e-874c-8d5cfce35fa7",
+        "label": "0-2 goals",
+        "virtualSeed": 30,
+        "minGoals": 0,
+        "maxGoals": 2
+      },
+      {
+        "id": "e354bfeb-855b-45fc-a3c8-2c98a55cd527",
+        "marketId": "4eac34d8-359f-450e-874c-8d5cfce35fa7",
+        "label": "3-4 goals",
+        "virtualSeed": 40,
+        "minGoals": 3,
+        "maxGoals": 4
+      },
+      {
+        "id": "1507d123-d52e-4013-9951-1299ef39deee",
+        "marketId": "4eac34d8-359f-450e-874c-8d5cfce35fa7",
+        "label": "5-6 goals",
+        "virtualSeed": 25,
+        "minGoals": 5,
+        "maxGoals": 6
+      },
+      {
+        "id": "c3f3e115-9576-4ff7-881a-10b23f826baa",
+        "marketId": "4eac34d8-359f-450e-874c-8d5cfce35fa7",
+        "label": "7+ goals",
+        "virtualSeed": 15,
+        "minGoals": 7,
+        "maxGoals": null
+      }
+    ]
+  },
+  "7e2d37c6-b3b2-4866-a935-0aac4668f354": {
+    "id": "7e2d37c6-b3b2-4866-a935-0aac4668f354",
+    "matchId": "ba1f8cb0-02e4-4053-9feb-780c16b43a35",
+    "type": "FIGHT",
+    "label": "Fight Occurrence",
+    "lockTime": "2025-11-19T21:19:50.177Z",
+    "hidden": false,
+    "outcomes": [
+      {
+        "id": "86da213c-9500-469d-ad00-8c8e956d4161",
+        "marketId": "7e2d37c6-b3b2-4866-a935-0aac4668f354",
+        "label": "Fight - Yes",
+        "virtualSeed": 20,
+        "code": "YES"
+      },
+      {
+        "id": "0b667074-e443-4520-b43b-8fe863272220",
+        "marketId": "7e2d37c6-b3b2-4866-a935-0aac4668f354",
+        "label": "Fight - No",
+        "virtualSeed": 80,
+        "code": "NO"
+      }
+    ]
+  },
+  "b5b4d4a2-34ac-4c64-9bf9-7a189c9aa395": {
+    "id": "b5b4d4a2-34ac-4c64-9bf9-7a189c9aa395",
+    "matchId": "ba1f8cb0-02e4-4053-9feb-780c16b43a35",
+    "type": "CARD_RANGE",
+    "label": "Total Cards",
+    "lockTime": "2025-11-19T21:19:50.177Z",
+    "hidden": false,
+    "outcomes": [
+      {
+        "id": "96b3ea52-555e-483e-9362-b5a257d289ba",
+        "marketId": "b5b4d4a2-34ac-4c64-9bf9-7a189c9aa395",
+        "label": "0 cards",
+        "virtualSeed": 15,
+        "minCards": 0,
+        "maxCards": 0
+      },
+      {
+        "id": "aa0c8c7c-9d80-40de-a7a4-048778611914",
+        "marketId": "b5b4d4a2-34ac-4c64-9bf9-7a189c9aa395",
+        "label": "1 card",
+        "virtualSeed": 25,
+        "minCards": 1,
+        "maxCards": 1
+      },
+      {
+        "id": "3a6651a4-5fe7-42d7-9bb0-10b829a81891",
+        "marketId": "b5b4d4a2-34ac-4c64-9bf9-7a189c9aa395",
+        "label": "2 cards",
+        "virtualSeed": 35,
+        "minCards": 2,
+        "maxCards": 2
+      },
+      {
+        "id": "a988b466-84aa-4656-90b6-5a9c1ce1d593",
+        "marketId": "b5b4d4a2-34ac-4c64-9bf9-7a189c9aa395",
+        "label": "3+ cards",
+        "virtualSeed": 40,
+        "minCards": 3,
+        "maxCards": null
+      }
+    ]
+  },
+  "4aff0e69-2e24-4ceb-bb87-42dd95e80415": {
+    "id": "4aff0e69-2e24-4ceb-bb87-42dd95e80415",
+    "matchId": "ba1f8cb0-02e4-4053-9feb-780c16b43a35",
+    "type": "CORNER_RANGE",
+    "label": "Total Corners",
+    "lockTime": "2025-11-19T21:19:50.177Z",
+    "hidden": false,
+    "outcomes": [
+      {
+        "id": "5bbc50e0-df9a-4b0d-b6f2-68f26838b7c2",
+        "marketId": "4aff0e69-2e24-4ceb-bb87-42dd95e80415",
+        "label": "0-3 corners",
+        "virtualSeed": 20,
+        "minCorners": 0,
+        "maxCorners": 3
+      },
+      {
+        "id": "9575f648-459b-4777-b8a8-3fa1771646b8",
+        "marketId": "4aff0e69-2e24-4ceb-bb87-42dd95e80415",
+        "label": "4-6 corners",
+        "virtualSeed": 30,
+        "minCorners": 4,
+        "maxCorners": 6
+      },
+      {
+        "id": "4756fef1-87cb-418a-a452-1a3f9d7dcbed",
+        "marketId": "4aff0e69-2e24-4ceb-bb87-42dd95e80415",
+        "label": "7-9 corners",
+        "virtualSeed": 30,
+        "minCorners": 7,
+        "maxCorners": 9
+      },
+      {
+        "id": "dd83084d-4ce1-481a-84ad-121e11107a7b",
+        "marketId": "4aff0e69-2e24-4ceb-bb87-42dd95e80415",
+        "label": "10+ corners",
+        "virtualSeed": 20,
+        "minCorners": 10,
+        "maxCorners": null
+      }
+    ]
+  },
+  "f64f2aed-6059-49ca-9213-2d929c627bdd": {
+    "id": "f64f2aed-6059-49ca-9213-2d929c627bdd",
+    "matchId": "ba1f8cb0-02e4-4053-9feb-780c16b43a35",
+    "type": "YES_NO",
+    "label": "Opponent Coach Enters Field",
+    "lockTime": "2025-11-19T21:19:50.177Z",
+    "hidden": false,
+    "outcomes": [
+      {
+        "id": "39a6b939-ebea-4acc-b15d-a3bb6fbd12f3",
+        "marketId": "f64f2aed-6059-49ca-9213-2d929c627bdd",
+        "label": "Yes",
+        "virtualSeed": 20,
+        "code": "YES"
+      },
+      {
+        "id": "1796f568-240c-4542-9cbc-170cf8228567",
+        "marketId": "f64f2aed-6059-49ca-9213-2d929c627bdd",
+        "label": "No",
+        "virtualSeed": 80,
+        "code": "NO"
+      }
+    ]
+  }
+}

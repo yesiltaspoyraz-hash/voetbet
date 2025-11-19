@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import { existsSync } from "fs";
+import { PersistentStorage } from "./persistent-storage";
 import type {
   User,
   PublicUser,
@@ -23,6 +25,10 @@ export interface IStorage {
   getSession(token: string): Promise<Session | undefined>;
   deleteSession(token: string): Promise<void>;
 
+  deleteUser(userId: string): Promise<void>;
+  clearBets(): Promise<void>;
+  clearDeposits(): Promise<void>;
+
   // Match
   getMatch(): Promise<Match | null>;
   updateMatch(updates: Partial<Match>): Promise<Match | null>;
@@ -34,6 +40,10 @@ export interface IStorage {
   updateOutcomeDefinition(outcomeId: string, updates: Partial<Outcome>): Promise<void>;
   updateMarketResult(marketId: string, updates: Partial<Market>): Promise<Market | undefined>;
   updateMarketVisibility(marketId: string, hidden: boolean): Promise<void>;
+
+  // Outcome management
+  addOutcome(marketId: string, outcome: Partial<Outcome> & { label: string; virtualSeed?: number }): Promise<Outcome>;
+  deleteOutcome(outcomeId: string): Promise<void>;
 
   // Bets
   createBet(bet: Omit<Bet, "id" | "createdAt">): Promise<Bet>;
@@ -419,6 +429,40 @@ export class MemStorage implements IStorage {
     }
   }
 
+  async addOutcome(marketId: string, outcome: Partial<Outcome> & { label: string; virtualSeed?: number }): Promise<Outcome> {
+    const market = this.markets.get(marketId);
+    if (!market) throw new Error("Market not found");
+    const newOutcome: Outcome = {
+      id: randomUUID(),
+      marketId,
+      label: outcome.label,
+      virtualSeed: outcome.virtualSeed ?? 0,
+      code: outcome.code,
+      minGoals: outcome.minGoals as any,
+      maxGoals: outcome.maxGoals as any,
+      minCards: (outcome as any).minCards,
+      maxCards: (outcome as any).maxCards,
+      ...(outcome as any).minCorners !== undefined ? { minCorners: (outcome as any).minCorners } : {},
+      ...(outcome as any).maxCorners !== undefined ? { maxCorners: (outcome as any).maxCorners } : {},
+    } as Outcome;
+    market.outcomes.push(newOutcome);
+    this.markets.set(marketId, market);
+    return newOutcome;
+  }
+
+  async deleteOutcome(outcomeId: string): Promise<void> {
+    // Prevent deletion if any bet references this outcome
+    const hasBets = Array.from(this.bets.values()).some((b) => b.outcomeId === outcomeId);
+    if (hasBets) throw new Error("Cannot delete outcome with existing bets");
+    for (const market of this.markets.values()) {
+      const idx = market.outcomes.findIndex((o) => o.id === outcomeId);
+      if (idx !== -1) {
+        market.outcomes.splice(idx, 1);
+        break;
+      }
+    }
+  }
+
   async updateMarketResult(marketId: string, updates: Partial<Market>): Promise<Market | undefined> {
     const market = this.markets.get(marketId);
     if (!market) return undefined;
@@ -506,6 +550,31 @@ export class MemStorage implements IStorage {
     dep.status = status;
     this.deposits.set(id, dep);
     return dep;
+  }
+
+  async deleteUser(userId: string): Promise<void> {
+    // Cascade delete: remove bets, deposits, sessions, and the user
+    for (const [betId, bet] of Array.from(this.bets.entries())) {
+      if (bet.userId === userId) this.bets.delete(betId);
+    }
+    for (const [depId, dep] of Array.from(this.deposits.entries())) {
+      if (dep.userId === userId) this.deposits.delete(depId);
+    }
+
+    // Remove sessions
+    for (const token of Array.from(this.sessions.keys())) {
+      if (this.sessions.get(token)?.userId === userId) this.sessions.delete(token);
+    }
+
+    this.users.delete(userId);
+  }
+
+  async clearBets(): Promise<void> {
+    this.bets.clear();
+  }
+
+  async clearDeposits(): Promise<void> {
+    this.deposits.clear();
   }
 
   async resetMatchData(): Promise<void> {
@@ -629,4 +698,31 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+// Decide storage mode at import time. If DATA_DIR env var is set use persistent storage.
+let storageInstance: IStorage;
+const dataDir = process.env.DATA_DIR;
+if (dataDir) {
+  try {
+    const persistent = new PersistentStorage(dataDir);
+    // init is async; we will kick it off and block until ready here for simplicity
+    // (module top-level await not available in CJS; we simulate by throwing if not ready).
+    // Instead export a proxy that waits lazily. Simpler: synchronous init check and then async call.
+    // We'll perform init immediately; any route calls after server startup will have awaited.
+    // Server index imports this module before starting to accept traffic.
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises
+    (async () => {
+      await persistent.init();
+    })();
+    storageInstance = persistent as unknown as IStorage;
+    console.log(`storage: using persistent mode at ${dataDir}`);
+  } catch (e) {
+    console.error("storage: failed to initialize persistent storage, falling back to memory", e);
+    storageInstance = new MemStorage();
+  }
+} else {
+  storageInstance = new MemStorage();
+  console.log("storage: using in-memory mode");
+}
+
+export const storage = storageInstance;
+export const storageMode = dataDir ? "persistent" : "memory";

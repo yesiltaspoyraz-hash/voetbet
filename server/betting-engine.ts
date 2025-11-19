@@ -10,6 +10,10 @@ export function calculateDisplayOdds(
   bets: Bet[],
   now: Date
 ): Record<string, number | null> {
+  // If market is locked, display odds should reflect FINAL odds (exclude virtual seeds)
+  if (!canPlaceBet(market, now)) {
+    return calculateFinalOdds(market, bets);
+  }
   const odds: Record<string, number | null> = {};
   
   // Calculate stake per outcome: R_j + V_j
