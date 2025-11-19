@@ -31,6 +31,11 @@ function App() {
         </AuthProvider>
         <Toaster />
       </TooltipProvider>
+      <footer className="w-full bg-background/80 border-t mt-8">
+        <div className="container max-w-7xl mx-auto px-4 py-4 text-center text-sm text-muted-foreground">
+          This site is a hobby project for private, non-commercial match predictions; it does not use real money and is provided for entertainment purposes only.
+        </div>
+      </footer>
     </QueryClientProvider>
   );
 }

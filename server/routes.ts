@@ -27,7 +27,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/match", async (req, res) => {
     try {
       const match = await storage.getMatch();
-      const markets = await storage.getAllMarkets();
+      const markets = (await storage.getAllMarkets()).filter((m) => !m.hidden);
       
       res.json({
         match,
@@ -61,6 +61,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ========== AUTH ROUTES ==========
+  /**
+   * GET /api/me
+   * Returns the currently authenticated user's public info
+   */
+  app.get("/api/me", authMiddleware, async (req, res) => {
+    try {
+      const user = req.user!;
+      res.json({ user: toPublicUser(user) });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to fetch profile" });
+    }
+  });
 
   /**
    * POST /api/register
@@ -248,6 +260,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!market) {
         return res.status(404).json({ message: "Market not found" });
       }
+      if ((market as any).hidden) {
+        return res.status(403).json({ message: "Market is hidden" });
+      }
 
       const outcome = market.outcomes.find((o) => o.id === outcomeId);
       if (!outcome) {
@@ -380,6 +395,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   /**
+   * POST /api/admin/deposit
+   * Credit funds to a user's balance (admin controlled)
+   * Body: { userId, amount }
+   */
+  app.post("/api/admin/deposit", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { userId, amount } = req.body;
+
+      if (typeof amount !== "number" || amount <= 0) {
+        return res.status(400).json({ message: "Amount must be a positive number" });
+      }
+
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const newBalance = user.balance + amount;
+      const updatedUser = await storage.updateUserBalance(userId, newBalance);
+
+      if (!updatedUser) {
+        return res.status(500).json({ message: "Failed to update balance" });
+      }
+
+      res.json({ user: toPublicUser(updatedUser) });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Deposit failed" });
+    }
+  });
+
+  /**
    * GET /api/admin/bets
    * Get all bets with user and market details
    */
@@ -482,6 +528,62 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   /**
+   * POST /api/admin/markets/:id/outcomes/definitions
+   * Update outcome labels and range definitions for a market
+   * Body: { outcomes: [{ id, label?, code?, minGoals?, maxGoals?, minCards?, maxCards? }] }
+   */
+  app.post("/api/admin/markets/:id/outcomes/definitions", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const market = await storage.getMarket(id);
+      if (!market) return res.status(404).json({ message: "Market not found" });
+
+      const { outcomes } = req.body as { outcomes: Array<any> };
+      if (!Array.isArray(outcomes)) {
+        return res.status(400).json({ message: "outcomes must be an array" });
+      }
+
+      for (const upd of outcomes) {
+        if (!upd.id) continue;
+        await storage.updateOutcomeDefinition(upd.id, {
+          label: upd.label,
+          code: upd.code,
+          minGoals: upd.minGoals,
+          maxGoals: upd.maxGoals === '' ? null : upd.maxGoals,
+          minCards: upd.minCards,
+          maxCards: upd.maxCards === '' ? null : upd.maxCards,
+          minCorners: upd.minCorners,
+          maxCorners: upd.maxCorners === '' ? null : upd.maxCorners,
+        } as any);
+      }
+
+      const updatedMarket = await storage.getMarket(id);
+      res.json({ market: updatedMarket });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to update outcome definitions" });
+    }
+  });
+
+  /**
+   * POST /api/admin/markets/:id/visibility
+   * Toggle a market visibility (hidden flag)
+   * Body: { hidden: boolean }
+   */
+  app.post("/api/admin/markets/:id/visibility", authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { hidden } = req.body as { hidden: boolean };
+      const market = await storage.getMarket(id);
+      if (!market) return res.status(404).json({ message: "Market not found" });
+      await storage.updateMarketVisibility(id, !!hidden);
+      const updated = await storage.getMarket(id);
+      res.json({ market: updated });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to update market visibility" });
+    }
+  });
+
+  /**
    * POST /api/admin/reset
    * Reset match and bet data (keeps users and balances intact)
    */
@@ -501,13 +603,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
    */
   app.post("/api/admin/settle", authMiddleware, adminMiddleware, async (req, res) => {
     try {
-      const { homeGoals, awayGoals, fightOccurred, totalCards } = req.body;
+      const { homeGoals, awayGoals, fightOccurred, totalCards, totalCorners, totalCornersMerlijn, opponentCoachEnteredField } = req.body;
 
       if (
         typeof homeGoals !== "number" ||
         typeof awayGoals !== "number" ||
         typeof fightOccurred !== "boolean" ||
-        typeof totalCards !== "number"
+        typeof totalCards !== "number" ||
+        typeof totalCorners !== "number" ||
+        typeof totalCornersMerlijn !== "number" ||
+        typeof opponentCoachEnteredField !== "boolean"
       ) {
         return res.status(400).json({ message: "Invalid settlement data" });
       }
@@ -518,6 +623,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         awayGoals,
         fightOccurred,
         totalCards,
+        totalCorners,
+        totalCornersMerlijn,
+        opponentCoachEnteredField,
       });
 
       if (!match) {
@@ -525,6 +633,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const markets = await storage.getAllMarkets();
+      // Update opponent coach market result for clear visibility and payouts
+      const oppCoachMarket = markets.find((m) => m.type === "YES_NO" && (m.label || "").toLowerCase().includes("opponent coach enters field"));
+      if (oppCoachMarket) {
+        await storage.updateMarketResult(oppCoachMarket.id, { resultYesNo: opponentCoachEnteredField });
+      }
       const allBets = await storage.getAllBets();
       const allPayouts: { userId: string; betId: string; payout: number }[] = [];
       const marketsFinalOdds: Record<string, Record<string, number | null>> = {};

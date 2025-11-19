@@ -109,8 +109,7 @@ export function DepositDialog({ open, onOpenChange }: DepositDialogProps) {
                     </FormControl>
                     <div className="space-y-1 leading-none">
                       <FormLabel className="text-sm font-normal">
-                        I swear I will actually pay this amount in real life. If I do not pay, I understand
-                        that I am betraying my friends and effectively stealing their money.
+                        I swear I will actually pay this amount in real life. If I do not pay, I understand that I am betraying my friends and effectively stealing their money. (monopoly money)
                       </FormLabel>
                     </div>
                   </div>

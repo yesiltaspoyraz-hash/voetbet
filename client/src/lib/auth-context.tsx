@@ -29,6 +29,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { data: userData, refetch: refreshUser } = useQuery({
     queryKey: ["/api/me"],
     enabled: !!token,
+    // Periodically refresh user to reflect admin-approved changes like deposits
+    refetchInterval: 5000,
+    refetchOnWindowFocus: true,
   });
 
   // Fetch match data (public, no auth required)

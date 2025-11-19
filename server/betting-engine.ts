@@ -94,6 +94,24 @@ export function getWinningOutcomeIdForMarket(
   match: Match
 ): string | null {
   switch (market.type) {
+    case "YES_NO": {
+      if (market.resultYesNo === undefined) return null;
+      const winningCode = market.resultYesNo ? "YES" : "NO";
+      const winner = market.outcomes.find((o) => o.code === winningCode);
+      return winner?.id || null;
+    }
+    case "NUMERIC": {
+      if (market.resultNumber === undefined) return null;
+      const value = market.resultNumber;
+      const winner = market.outcomes.find((o) => {
+        const min = (o.minGoals as number | undefined) ?? undefined;
+        const max = (o.maxGoals as number | null | undefined);
+        const meetsMin = min === undefined ? false : value >= min;
+        const meetsMax = max === null || max === undefined ? true : value <= max;
+        return meetsMin && meetsMax;
+      });
+      return winner?.id || null;
+    }
     case "MATCH_RESULT": {
       if (match.homeGoals === undefined || match.awayGoals === undefined) {
         return null;
@@ -146,6 +164,21 @@ export function getWinningOutcomeIdForMarket(
         if (o.minCards === undefined) return false;
         const meetsMin = match.totalCards! >= o.minCards;
         const meetsMax = o.maxCards === null || (o.maxCards !== undefined && match.totalCards! <= o.maxCards);
+        return meetsMin && meetsMax;
+      });
+      return winner?.id || null;
+    }
+
+    case "CORNER_RANGE": {
+      if (match.totalCorners === undefined) {
+        return null;
+      }
+      const winner = market.outcomes.find((o) => {
+        if ((o as any).minCorners === undefined) return false;
+        const min = (o as any).minCorners as number | undefined;
+        const max = (o as any).maxCorners as number | null | undefined;
+        const meetsMin = min === undefined ? false : match.totalCorners! >= min;
+        const meetsMax = max === null || max === undefined ? true : match.totalCorners! <= max;
         return meetsMin && meetsMax;
       });
       return winner?.id || null;

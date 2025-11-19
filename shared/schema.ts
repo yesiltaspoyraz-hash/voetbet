@@ -31,12 +31,15 @@ export const matchSchema = z.object({
   awayGoals: z.number().optional(),
   fightOccurred: z.boolean().optional(),
   totalCards: z.number().optional(),
+  totalCorners: z.number().optional(),
+  totalCornersMerlijn: z.number().optional(),
+  opponentCoachEnteredField: z.boolean().optional(),
 });
 
 export type Match = z.infer<typeof matchSchema>;
 
 // Market & Outcome schemas
-export const marketTypeSchema = z.enum(["MATCH_RESULT", "GOAL_RANGE", "FIGHT", "CARD_RANGE"]);
+export const marketTypeSchema = z.enum(["MATCH_RESULT", "GOAL_RANGE", "FIGHT", "CARD_RANGE", "YES_NO", "NUMERIC", "CORNER_RANGE"]);
 export type MarketType = z.infer<typeof marketTypeSchema>;
 
 export const outcomeCodeSchema = z.enum(["HOME", "DRAW", "AWAY", "YES", "NO"]);
@@ -52,6 +55,8 @@ export const outcomeSchema = z.object({
   maxGoals: z.number().nullable().optional(),
   minCards: z.number().optional(),
   maxCards: z.number().nullable().optional(),
+  minCorners: z.number().optional(),
+  maxCorners: z.number().nullable().optional(),
 });
 
 export type Outcome = z.infer<typeof outcomeSchema>;
@@ -63,6 +68,10 @@ export const marketSchema = z.object({
   label: z.string(),
   lockTime: z.string(),
   outcomes: z.array(outcomeSchema),
+  // Optional per-market settlement values for dynamic markets
+  resultYesNo: z.boolean().optional(),
+  resultNumber: z.number().optional(),
+  hidden: z.boolean().optional(),
 });
 
 export type Market = z.infer<typeof marketSchema>;

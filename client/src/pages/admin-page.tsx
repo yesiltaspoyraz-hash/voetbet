@@ -277,16 +277,27 @@ function VirtualSeedsTab() {
   });
 
   const [seeds, setSeeds] = useState<Record<string, number>>({});
+  const [defs, setDefs] = useState<Record<string, any>>({});
 
   useEffect(() => {
     if (config?.markets) {
       const initialSeeds: Record<string, number> = {};
+      const initialDefs: Record<string, any> = {};
       config.markets.forEach((market) => {
         market.outcomes.forEach((outcome: any) => {
           initialSeeds[outcome.id] = outcome.virtualSeed || 0;
+          initialDefs[outcome.id] = {
+            label: outcome.label || "",
+            minGoals: outcome.minGoals ?? undefined,
+            maxGoals: outcome.maxGoals ?? undefined,
+            minCards: outcome.minCards ?? undefined,
+            maxCards: outcome.maxCards ?? undefined,
+            code: outcome.code,
+          };
         });
       });
       setSeeds(initialSeeds);
+      setDefs(initialDefs);
     }
   }, [config]);
 
@@ -312,6 +323,34 @@ function VirtualSeedsTab() {
     },
   });
 
+  const toggleVisibilityMutation = useMutation({
+    mutationFn: async ({ marketId, hidden }: { marketId: string; hidden: boolean }) => {
+      return apiRequest("POST", `/api/admin/markets/${marketId}/visibility`, { hidden });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      toast({ title: "Market visibility updated" });
+    },
+    onError: (error: any) => {
+      toast({ variant: "destructive", title: "Update failed", description: error.message || "Could not update visibility." });
+    },
+  });
+
+  const updateOutcomeDefsMutation = useMutation({
+    mutationFn: async ({ marketId, outcomes }: { marketId: string; outcomes: any[] }) => {
+      return apiRequest("POST", `/api/admin/markets/${marketId}/outcomes/definitions`, { outcomes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/config"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/match"] });
+      toast({ title: "Outcome definitions updated" });
+    },
+    onError: (error: any) => {
+      toast({ variant: "destructive", title: "Update failed", description: error.message || "Could not update outcomes." });
+    },
+  });
+
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
   }
@@ -321,8 +360,23 @@ function VirtualSeedsTab() {
       {config?.markets.map((market) => (
         <Card key={market.id}>
           <CardHeader>
-            <CardTitle className="text-lg">{market.label}</CardTitle>
-            <CardDescription>Configure virtual seed amounts to shape initial odds</CardDescription>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg">{market.label}</CardTitle>
+                <CardDescription>Configure virtual seed amounts to shape initial odds</CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                <Label htmlFor={`hidden-${market.id}`}>Hidden</Label>
+                <Checkbox
+                  id={`hidden-${market.id}`}
+                  checked={!!market.hidden}
+                  onCheckedChange={(checked) =>
+                    toggleVisibilityMutation.mutate({ marketId: market.id, hidden: checked === true })
+                  }
+                  data-testid={`toggle-hidden-${market.id}`}
+                />
+              </div>
+            </div>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -340,6 +394,123 @@ function VirtualSeedsTab() {
                   />
                 </div>
               ))}
+            </div>
+
+            <div className="mt-6 space-y-4">
+              <div className="text-sm font-medium">Outcome Definitions</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {market.outcomes.map((outcome: any) => (
+                  <div key={`def-${outcome.id}`} className="space-y-2 p-3 border rounded-md">
+                    <Label htmlFor={`label-${outcome.id}`}>Label</Label>
+                    <Input
+                      id={`label-${outcome.id}`}
+                      value={defs[outcome.id]?.label ?? ""}
+                      onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], label: e.target.value } })}
+                      data-testid={`input-label-${outcome.id}`}
+                    />
+                    {market.type === "GOAL_RANGE" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label htmlFor={`minGoals-${outcome.id}`}>Min Goals</Label>
+                          <Input
+                            id={`minGoals-${outcome.id}`}
+                            type="number"
+                            value={defs[outcome.id]?.minGoals ?? ""}
+                            onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], minGoals: e.target.value === "" ? undefined : parseInt(e.target.value) } })}
+                            data-testid={`input-minGoals-${outcome.id}`}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`maxGoals-${outcome.id}`}>Max Goals</Label>
+                          <Input
+                            id={`maxGoals-${outcome.id}`}
+                            type="number"
+                            value={defs[outcome.id]?.maxGoals ?? ""}
+                            onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], maxGoals: e.target.value === "" ? undefined : parseInt(e.target.value) } })}
+                            data-testid={`input-maxGoals-${outcome.id}`}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {market.type === "CARD_RANGE" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label htmlFor={`minCards-${outcome.id}`}>Min Cards</Label>
+                          <Input
+                            id={`minCards-${outcome.id}`}
+                            type="number"
+                            value={defs[outcome.id]?.minCards ?? ""}
+                            onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], minCards: e.target.value === "" ? undefined : parseInt(e.target.value) } })}
+                            data-testid={`input-minCards-${outcome.id}`}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`maxCards-${outcome.id}`}>Max Cards (blank = 3+)</Label>
+                          <Input
+                            id={`maxCards-${outcome.id}`}
+                            type="number"
+                            value={defs[outcome.id]?.maxCards ?? ""}
+                            onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], maxCards: e.target.value === "" ? null : parseInt(e.target.value) } })}
+                            data-testid={`input-maxCards-${outcome.id}`}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {market.type === "CORNER_RANGE" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label htmlFor={`minCorners-${outcome.id}`}>Min Corners</Label>
+                          <Input
+                            id={`minCorners-${outcome.id}`}
+                            type="number"
+                            value={defs[outcome.id]?.minCorners ?? ""}
+                            onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], minCorners: e.target.value === "" ? undefined : parseInt(e.target.value) } })}
+                            data-testid={`input-minCorners-${outcome.id}`}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`maxCorners-${outcome.id}`}>Max Corners (blank = 10+)</Label>
+                          <Input
+                            id={`maxCorners-${outcome.id}`}
+                            type="number"
+                            value={defs[outcome.id]?.maxCorners ?? ""}
+                            onChange={(e) => setDefs({ ...defs, [outcome.id]: { ...defs[outcome.id], maxCorners: e.target.value === "" ? null : parseInt(e.target.value) } })}
+                            data-testid={`input-maxCorners-${outcome.id}`}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <Button
+                onClick={() => {
+                  const outcomes = market.outcomes.map((o: any) => {
+                    const d = defs[o.id] || {};
+                    const payload: any = { id: o.id, label: d.label };
+                    if (market.type === "GOAL_RANGE") {
+                      payload.minGoals = d.minGoals;
+                      payload.maxGoals = d.maxGoals;
+                    }
+                    if (market.type === "CARD_RANGE") {
+                      payload.minCards = d.minCards;
+                      payload.maxCards = d.maxCards;
+                    }
+                    if (market.type === "CORNER_RANGE") {
+                      payload.minCorners = d.minCorners;
+                      payload.maxCorners = d.maxCorners;
+                    }
+                    return payload;
+                  });
+                  updateOutcomeDefsMutation.mutate({ marketId: market.id, outcomes });
+                }}
+                disabled={updateOutcomeDefsMutation.isPending}
+                data-testid={`button-save-outcomes-${market.id}`}
+              >
+                <Save className="w-4 h-4 mr-2" />
+                {updateOutcomeDefsMutation.isPending ? "Saving..." : "Save Outcome Definitions"}
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -364,6 +535,7 @@ function UsersTab() {
   });
 
   const [withdrawAmounts, setWithdrawAmounts] = useState<Record<string, number>>({});
+  const [depositAmounts, setDepositAmounts] = useState<Record<string, number>>({});
 
   const withdrawMutation = useMutation({
     mutationFn: async ({ userId, amount }: { userId: string; amount: number }) => {
@@ -378,6 +550,23 @@ function UsersTab() {
         variant: "destructive",
         title: "Withdrawal failed",
         description: error.message || "Could not process withdrawal.",
+      });
+    },
+  });
+
+  const depositMutation = useMutation({
+    mutationFn: async ({ userId, amount }: { userId: string; amount: number }) => {
+      return apiRequest("POST", "/api/admin/deposit", { userId, amount });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({ title: "Deposit successful", description: "User balance updated." });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Deposit failed",
+        description: error.message || "Could not process deposit.",
       });
     },
   });
@@ -414,35 +603,67 @@ function UsersTab() {
                 <TableCell className="font-mono">€{user.balance.toFixed(2)}</TableCell>
                 <TableCell>{user.betCount || 0}</TableCell>
                 <TableCell>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max={user.balance}
-                      placeholder="Amount"
-                      className="w-24"
-                      value={withdrawAmounts[user.id] || ""}
-                      onChange={(e) =>
-                        setWithdrawAmounts({
-                          ...withdrawAmounts,
-                          [user.id]: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      data-testid={`input-withdraw-${user.id}`}
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!withdrawAmounts[user.id] || withdrawMutation.isPending}
-                      onClick={() =>
-                        withdrawMutation.mutate({ userId: user.id, amount: withdrawAmounts[user.id] })
-                      }
-                      data-testid={`button-withdraw-${user.id}`}
-                    >
-                      <DollarSign className="w-4 h-4 mr-1" />
-                      Withdraw
-                    </Button>
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="Amount"
+                        className="w-24"
+                        value={depositAmounts[user.id] || ""}
+                        onChange={(e) =>
+                          setDepositAmounts({
+                            ...depositAmounts,
+                            [user.id]: parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        data-testid={`input-deposit-${user.id}`}
+                      />
+                      <Button
+                        size="sm"
+                        variant="default"
+                        disabled={!depositAmounts[user.id] || depositMutation.isPending}
+                        onClick={() =>
+                          depositMutation.mutate({ userId: user.id, amount: depositAmounts[user.id] })
+                        }
+                        data-testid={`button-deposit-${user.id}`}
+                      >
+                        <DollarSign className="w-4 h-4 mr-1" />
+                        Deposit
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max={user.balance}
+                        placeholder="Amount"
+                        className="w-24"
+                        value={withdrawAmounts[user.id] || ""}
+                        onChange={(e) =>
+                          setWithdrawAmounts({
+                            ...withdrawAmounts,
+                            [user.id]: parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        data-testid={`input-withdraw-${user.id}`}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!withdrawAmounts[user.id] || withdrawMutation.isPending}
+                        onClick={() =>
+                          withdrawMutation.mutate({ userId: user.id, amount: withdrawAmounts[user.id] })
+                        }
+                        data-testid={`button-withdraw-${user.id}`}
+                      >
+                        <DollarSign className="w-4 h-4 mr-1" />
+                        Withdraw
+                      </Button>
+                    </div>
                   </div>
                 </TableCell>
               </TableRow>
@@ -600,6 +821,9 @@ function SettlementTab() {
     awayGoals: 0,
     fightOccurred: false,
     totalCards: 0,
+    totalCorners: 0,
+    totalCornersMerlijn: 0,
+    opponentCoachEnteredField: false,
   });
 
   const settleMutation = useMutation({
@@ -672,6 +896,33 @@ function SettlementTab() {
             />
           </div>
           <div className="space-y-2 flex items-end">
+            <div className="w-full">
+              <Label htmlFor="totalCorners">Total Corners</Label>
+              <Input
+                id="totalCorners"
+                type="number"
+                min="0"
+                value={formData.totalCorners}
+                onChange={(e) => setFormData({ ...formData, totalCorners: parseInt(e.target.value) || 0 })}
+                data-testid="input-total-corners"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="totalCornersMerlijn">Total Corners (Merlijn)</Label>
+            <Input
+              id="totalCornersMerlijn"
+              type="number"
+              min="0"
+              value={formData.totalCornersMerlijn}
+              onChange={(e) => setFormData({ ...formData, totalCornersMerlijn: parseInt(e.target.value) || 0 })}
+              data-testid="input-total-corners-merlijn"
+            />
+          </div>
+          <div className="space-y-2 flex items-end">
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="fightOccurred"
@@ -683,6 +934,22 @@ function SettlementTab() {
               />
               <Label htmlFor="fightOccurred" className="font-normal">
                 Fight occurred during match
+              </Label>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="opponentCoachEnteredField"
+                checked={formData.opponentCoachEnteredField}
+                onCheckedChange={(checked) => setFormData({ ...formData, opponentCoachEnteredField: checked === true })}
+                data-testid="checkbox-opponent-coach"
+              />
+              <Label htmlFor="opponentCoachEnteredField" className="font-normal">
+                Opponent Coach Entered Field
               </Label>
             </div>
           </div>

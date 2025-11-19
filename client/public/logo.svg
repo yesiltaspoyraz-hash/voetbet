@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48" viewBox="0 0 240 48" role="img" aria-label="Voetbet logo">
+  <defs>
+    <linearGradient id="g" x1="0" x2="1">
+      <stop offset="0" stop-color="#0f7a3a" />
+      <stop offset="1" stop-color="#8fd63f" />
+    </linearGradient>
+  </defs>
+  <rect width="240" height="48" fill="none" />
+  <text x="0" y="34" font-family="Inter, Helvetica, Arial, sans-serif" font-weight="700" font-size="32" fill="url(#g)">Voetbet</text>
+</svg>

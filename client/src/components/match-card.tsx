@@ -1,7 +1,8 @@
 import { format, formatDistanceToNow, isPast } from "date-fns";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import type { Match } from "@shared/schema";
+import type { Match, Market } from "@shared/schema";
+import { useAuth } from "@/lib/auth-context";
 import { Trophy, Lock, CheckCircle, Clock } from "lucide-react";
 
 interface MatchCardProps {
@@ -9,6 +10,7 @@ interface MatchCardProps {
 }
 
 export function MatchCard({ match }: MatchCardProps) {
+  const { markets } = useAuth();
   const lockTime = new Date(match.lockTime);
   const startTime = new Date(match.startTime);
   const isLocked = isPast(lockTime);
@@ -108,6 +110,43 @@ export function MatchCard({ match }: MatchCardProps) {
                   <div className="font-semibold">{match.totalCards}</div>
                 </div>
               )}
+              {match.totalCorners !== undefined && (
+                <div className="p-2 bg-muted/20 rounded text-center">
+                  <div className="text-xs text-muted-foreground">Total Corners</div>
+                  <div className="font-semibold">{match.totalCorners}</div>
+                </div>
+              )}
+              {match.totalCornersMerlijn !== undefined && (
+                <div className="p-2 bg-muted/20 rounded text-center">
+                  <div className="text-xs text-muted-foreground">Corners (Merlijn)</div>
+                  <div className="font-semibold">{match.totalCornersMerlijn}</div>
+                </div>
+              )}
+              {match.opponentCoachEnteredField !== undefined && (
+                <div className="p-2 bg-muted/20 rounded text-center">
+                  <div className="text-xs text-muted-foreground">Opponent Coach Entered Field</div>
+                  <div className="font-semibold">{match.opponentCoachEnteredField ? "Yes" : "No"}</div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Additional info: always show market results if available */}
+          {(markets || []).some((m: Market) => m.resultYesNo !== undefined || m.resultNumber !== undefined) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-sm">
+              {markets.map((m: Market) => {
+                if (m.resultYesNo === undefined && m.resultNumber === undefined) return null;
+                // Avoid duplicate display if this is the Opponent Coach market and we already show match field
+                if (match.opponentCoachEnteredField !== undefined && (m.label || "").toLowerCase().includes("opponent coach enters field")) {
+                  return null;
+                }
+                return (
+                  <div key={m.id} className="p-2 bg-muted/20 rounded text-center">
+                    <div className="text-xs text-muted-foreground">{m.label}</div>
+                    <div className="font-semibold">{m.resultYesNo !== undefined ? (m.resultYesNo ? "Yes" : "No") : m.resultNumber}</div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

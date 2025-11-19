@@ -31,6 +31,9 @@ export interface IStorage {
   getAllMarkets(): Promise<Market[]>;
   getMarket(marketId: string): Promise<Market | undefined>;
   updateOutcomeSeed(outcomeId: string, virtualSeed: number): Promise<void>;
+  updateOutcomeDefinition(outcomeId: string, updates: Partial<Outcome>): Promise<void>;
+  updateMarketResult(marketId: string, updates: Partial<Market>): Promise<Market | undefined>;
+  updateMarketVisibility(marketId: string, hidden: boolean): Promise<void>;
 
   // Bets
   createBet(bet: Omit<Bet, "id" | "createdAt">): Promise<Bet>;
@@ -102,6 +105,7 @@ export class MemStorage implements IStorage {
       type: "MATCH_RESULT",
       label: "Match Result",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         {
           id: randomUUID(),
@@ -136,6 +140,7 @@ export class MemStorage implements IStorage {
       type: "GOAL_RANGE",
       label: "Total Goals",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         {
           id: randomUUID(),
@@ -181,6 +186,7 @@ export class MemStorage implements IStorage {
       type: "FIGHT",
       label: "Fight Occurrence",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         {
           id: randomUUID(),
@@ -208,6 +214,7 @@ export class MemStorage implements IStorage {
       type: "CARD_RANGE",
       label: "Total Cards",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         {
           id: randomUUID(),
@@ -244,6 +251,40 @@ export class MemStorage implements IStorage {
       ],
     };
     this.markets.set(cardRangeMarketId, cardRangeMarket);
+
+    // 5. Total Corners (Corner Range)
+    const cornerRangeMarketId = randomUUID();
+    const cornerRangeMarket: Market = {
+      id: cornerRangeMarketId,
+      matchId,
+      type: "CORNER_RANGE",
+      label: "Total Corners",
+      lockTime: lockTime.toISOString(),
+      hidden: false,
+      outcomes: [
+        { id: randomUUID(), marketId: cornerRangeMarketId, label: "0-3 corners", virtualSeed: 20, minCorners: 0, maxCorners: 3 },
+        { id: randomUUID(), marketId: cornerRangeMarketId, label: "4-6 corners", virtualSeed: 30, minCorners: 4, maxCorners: 6 },
+        { id: randomUUID(), marketId: cornerRangeMarketId, label: "7-9 corners", virtualSeed: 30, minCorners: 7, maxCorners: 9 },
+        { id: randomUUID(), marketId: cornerRangeMarketId, label: "10+ corners", virtualSeed: 20, minCorners: 10, maxCorners: null },
+      ],
+    };
+    this.markets.set(cornerRangeMarketId, cornerRangeMarket);
+
+    // 6. Opponent Coach Enters Field (Yes/No)
+    const oppCoachMarketId = randomUUID();
+    const oppCoachMarket: Market = {
+      id: oppCoachMarketId,
+      matchId,
+      type: "YES_NO",
+      label: "Opponent Coach Enters Field",
+      lockTime: lockTime.toISOString(),
+      hidden: false,
+      outcomes: [
+        { id: randomUUID(), marketId: oppCoachMarketId, label: "Yes", virtualSeed: 20, code: "YES" },
+        { id: randomUUID(), marketId: oppCoachMarketId, label: "No", virtualSeed: 80, code: "NO" },
+      ],
+    };
+    this.markets.set(oppCoachMarketId, oppCoachMarket);
   }
 
   // Users
@@ -356,6 +397,48 @@ export class MemStorage implements IStorage {
     }
   }
 
+  async updateOutcomeDefinition(outcomeId: string, updates: Partial<Outcome>): Promise<void> {
+    for (const market of Array.from(this.markets.values())) {
+      const idx = market.outcomes.findIndex((o: Outcome) => o.id === outcomeId);
+      if (idx !== -1) {
+        const existing = market.outcomes[idx];
+        // Preserve id and marketId, apply partial updates
+        market.outcomes[idx] = {
+          ...existing,
+          label: updates.label ?? existing.label,
+          code: updates.code ?? existing.code,
+          minGoals: updates.minGoals !== undefined ? updates.minGoals : existing.minGoals,
+          maxGoals: updates.maxGoals !== undefined ? updates.maxGoals : existing.maxGoals,
+          minCards: updates.minCards !== undefined ? updates.minCards : existing.minCards,
+          maxCards: updates.maxCards !== undefined ? updates.maxCards : existing.maxCards,
+          minCorners: (updates as any).minCorners !== undefined ? (updates as any).minCorners : (existing as any).minCorners,
+          maxCorners: (updates as any).maxCorners !== undefined ? (updates as any).maxCorners : (existing as any).maxCorners,
+        } as Outcome;
+        break;
+      }
+    }
+  }
+
+  async updateMarketResult(marketId: string, updates: Partial<Market>): Promise<Market | undefined> {
+    const market = this.markets.get(marketId);
+    if (!market) return undefined;
+    const updated: Market = {
+      ...market,
+      resultYesNo: updates.resultYesNo !== undefined ? updates.resultYesNo : market.resultYesNo,
+      resultNumber: updates.resultNumber !== undefined ? updates.resultNumber : market.resultNumber,
+    } as Market;
+    this.markets.set(marketId, updated);
+    return updated;
+  }
+
+  async updateMarketVisibility(marketId: string, hidden: boolean): Promise<void> {
+    const market = this.markets.get(marketId);
+    if (market) {
+      (market as any).hidden = hidden;
+      this.markets.set(marketId, market);
+    }
+  }
+
   // Bets
   async createBet(betData: Omit<Bet, "id" | "createdAt">): Promise<Bet> {
     const id = randomUUID();
@@ -426,11 +509,9 @@ export class MemStorage implements IStorage {
   }
 
   async resetMatchData(): Promise<void> {
-    // Clear match, bets and deposits, then reseed a default match and markets
+    // Clear only match and markets, preserve bets and deposits history
     this.match = null;
     this.markets.clear();
-    this.bets.clear();
-    this.deposits.clear();
 
     // Reseed a default match and markets so admin UI has editable fields
     const now = new Date();
@@ -454,6 +535,7 @@ export class MemStorage implements IStorage {
       type: "MATCH_RESULT",
       label: "Match Result",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         { id: randomUUID(), marketId: matchResultMarketId, label: "Home Win", virtualSeed: 50, code: "HOME" },
         { id: randomUUID(), marketId: matchResultMarketId, label: "Draw", virtualSeed: 30, code: "DRAW" },
@@ -470,6 +552,7 @@ export class MemStorage implements IStorage {
       type: "GOAL_RANGE",
       label: "Total Goals",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         { id: randomUUID(), marketId: goalRangeMarketId, label: "0-2 goals", virtualSeed: 30, minGoals: 0, maxGoals: 2 },
         { id: randomUUID(), marketId: goalRangeMarketId, label: "3-4 goals", virtualSeed: 40, minGoals: 3, maxGoals: 4 },
@@ -487,6 +570,7 @@ export class MemStorage implements IStorage {
       type: "FIGHT",
       label: "Fight Occurrence",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         { id: randomUUID(), marketId: fightMarketId, label: "Fight - Yes", virtualSeed: 20, code: "YES" },
         { id: randomUUID(), marketId: fightMarketId, label: "Fight - No", virtualSeed: 80, code: "NO" },
@@ -495,6 +579,37 @@ export class MemStorage implements IStorage {
     this.markets.set(fightMarketId, fightMarket);
 
     // 4. Card Range
+        // 5. Total Corners (Corner Range)
+        const cornerRangeMarketId = randomUUID();
+        const cornerRangeMarket: Market = {
+          id: cornerRangeMarketId,
+          matchId,
+          type: "CORNER_RANGE",
+          label: "Total Corners",
+          lockTime: lockTime.toISOString(),
+          outcomes: [
+            { id: randomUUID(), marketId: cornerRangeMarketId, label: "0-3 corners", virtualSeed: 20, minCorners: 0, maxCorners: 3 },
+            { id: randomUUID(), marketId: cornerRangeMarketId, label: "4-6 corners", virtualSeed: 30, minCorners: 4, maxCorners: 6 },
+            { id: randomUUID(), marketId: cornerRangeMarketId, label: "7-9 corners", virtualSeed: 30, minCorners: 7, maxCorners: 9 },
+            { id: randomUUID(), marketId: cornerRangeMarketId, label: "10+ corners", virtualSeed: 20, minCorners: 10, maxCorners: null },
+          ],
+        } as any;
+        this.markets.set(cornerRangeMarketId, cornerRangeMarket);
+
+        // 6. Opponent Coach Enters Field (Yes/No)
+        const oppCoachMarketId = randomUUID();
+        const oppCoachMarket: Market = {
+          id: oppCoachMarketId,
+          matchId,
+          type: "YES_NO",
+          label: "Opponent Coach Enters Field",
+          lockTime: lockTime.toISOString(),
+          outcomes: [
+            { id: randomUUID(), marketId: oppCoachMarketId, label: "Yes", virtualSeed: 20, code: "YES" },
+            { id: randomUUID(), marketId: oppCoachMarketId, label: "No", virtualSeed: 80, code: "NO" },
+          ],
+        } as any;
+        this.markets.set(oppCoachMarketId, oppCoachMarket);
     const cardRangeMarketId = randomUUID();
     const cardRangeMarket: Market = {
       id: cardRangeMarketId,
@@ -502,6 +617,7 @@ export class MemStorage implements IStorage {
       type: "CARD_RANGE",
       label: "Total Cards",
       lockTime: lockTime.toISOString(),
+      hidden: false,
       outcomes: [
         { id: randomUUID(), marketId: cardRangeMarketId, label: "0 cards", virtualSeed: 15, minCards: 0, maxCards: 0 },
         { id: randomUUID(), marketId: cardRangeMarketId, label: "1 card", virtualSeed: 25, minCards: 1, maxCards: 1 },

@@ -64,8 +64,9 @@ export default function MainPage() {
         <div className="container max-w-7xl mx-auto px-4 py-3">
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold">Friends Betting Pool</h1>
-              <p className="text-sm text-muted-foreground">Private match predictions</p>
+              <a href="/" className="inline-block">
+                <img src="/logo.svg" alt="Voetbet" className="h-8 sm:h-10" />
+              </a>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
@@ -205,7 +206,14 @@ export default function MainPage() {
                           })()}
                         </div>
                         {bet.status === "pending" && (
-                          <Badge variant="secondary">Pending</Badge>
+                          <div className="space-y-1">
+                            <Badge variant="secondary">Pending</Badge>
+                            <div className="text-xs text-muted-foreground">
+                              Potential: €{(
+                                bet.amount * (oddsByMarket[bet.marketId]?.[bet.outcomeId] ?? bet.oddsAtPlacement)
+                              ).toFixed(2)}
+                            </div>
+                          </div>
                         )}
                         {bet.status === "won" && (
                           <div>
@@ -220,7 +228,11 @@ export default function MainPage() {
                           </div>
                         )}
                         {bet.status === undefined && (
-                          <div className="text-xs text-muted-foreground">Potential: €{(bet.amount * (oddsByMarket[bet.marketId]?.[bet.outcomeId] ?? bet.oddsAtPlacement)).toFixed(2)}</div>
+                          <div className="text-xs text-muted-foreground">
+                            Potential: €{(
+                              bet.amount * (oddsByMarket[bet.marketId]?.[bet.outcomeId] ?? bet.oddsAtPlacement)
+                            ).toFixed(2)}
+                          </div>
                         )}
                       </div>
                     </div>

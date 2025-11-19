@@ -69,10 +69,9 @@ export default function AuthPage() {
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1">
-          <CardTitle className="text-2xl font-bold text-center">Friends Betting Pool</CardTitle>
-          <CardDescription className="text-center">
-            Join your friends in the match prediction game
-          </CardDescription>
+          <div className="flex justify-center">
+            <img src="/logo.svg" alt="Voetbet" className="h-12" />
+          </div>
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="login" className="w-full">
